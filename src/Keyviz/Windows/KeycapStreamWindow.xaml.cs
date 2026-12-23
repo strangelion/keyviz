@@ -344,7 +344,7 @@ namespace Keyviz.Windows
                         Orientation = Orientation.Horizontal,
                         HorizontalAlignment = hAlign
                     };
-                    var rainbowRim = effectKind == "rainbow-rim"
+                    var rainbowRim = effectKind.Split(',').Contains("rainbow-rim")
                         ? GlassBrushes.CreateAnimatedRainbowRimBrush(animate: !includeEditBarHeight)
                         : null;
                     var keyEntries = new List<(string KeyName, int LastCount, KeycapControl Control)>(group.Keys.Count);

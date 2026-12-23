@@ -31,6 +31,7 @@ namespace Keyviz.Tests
             Run("KeyMaps maps Xbox/PlayStation/Switch button labels", TestGamepadKeyMaps);
             Run("KeyMaps maps VK codes including extended Enter", TestVirtualKeyMapping);
             Run("InputStateManager modifiers filter blocks lone letter, allows combo", TestModifiersFilter);
+            Run("Custom filter applies per key, wheel and drag independently", TestMixedFilter);
             Run("InputStateManager gaming filter allows WASD/Space/Mouse", TestGamingFilter);
             Run("InputStateManager gamepad button bypasses keyboard modifier filter", TestGamepadStreamBypass);
             Run("InputStateManager repeat key increments PressedCount", TestRepeatKeyCount);
@@ -53,6 +54,7 @@ namespace Keyviz.Tests
             Run("InputTelemetryService measures hold/interval, filters by app, persists, exports CSV, and prunes", TestTelemetryHoldIntervalAndCleanup);
             Run("AppConfig JSON roundtrip preserves Telemetry and startup/HUD options", TestConfigTelemetryRoundtrip);
             Run("DisplayService detects virtual displays and resolves monitor modes", TestVirtualDisplayDetectionAndResolution);
+            Run("Effect combinations normalize, preserve old settings and round-trip per HUD", TestEffects);
             Run("MascotOverlayControl classifies hands, renders themes, and loads custom sprites (STA)", TestMascotControlAndHandClassification);
             Run("ObsServerService serves HTTP routes and streams SSE events on loopback", TestObsServerHttpAndSse);
             Run("AppConfig JSON roundtrip preserves Obs, Mascot, and StreamingMonitorMode", TestConfigObsMascotVirtualRoundtrip);
@@ -204,6 +206,38 @@ namespace Keyviz.Tests
             mgr.OnKeyPress("ControlLeft", 1100);
             mgr.OnKeyPress("KeyC", 1120);
             Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys.Count == 2, "Ctrl+C must appear as 1 group of 2 keys");
+        }
+
+        private static void TestMixedFilter()
+        {
+            var cfg = new AppConfig();
+            cfg.General.Filter = "custom";
+            cfg.General.AllowedKeys = new() { "ControlLeft", "KeyW" };
+            var mgr = new InputStateManager(cfg);
+            mgr.OnKeyPress("ControlLeft", 1);
+            mgr.OnMouseButtonPress(MouseButtonKind.Left, 2);
+            mgr.OnMouseMove(200, 0, 3);
+            mgr.OnMouseWheel(120, 4);
+            mgr.OnKeyPress("KeyP", 5);
+            Assert(mgr.Groups.Single().Keys.Single().Name == "ControlLeft", "Ctrl cannot whitelist other inputs");
+            Assert(mgr.PressedKeys.Contains("KeyP") && mgr.PressedMouseButtons.Contains(MouseButtonKind.Left), "HUD still sees physical input");
+            mgr.OnKeyRelease("ControlLeft", 6);
+            mgr.OnKeyPress("KeyW", 7);
+            Assert(mgr.Groups.Single().Keys.Single().Name == "KeyW", "Hidden first key must not block or join W");
+            cfg.General.AllowedKeys = new() { "Drag" };
+            mgr.RefreshStreamFilter(cfg);
+            Assert(mgr.Groups.Count == 0, "Stale keys removed after changing the filter");
+            mgr.ReleaseAllKeys(8);
+            mgr.OnMouseButtonPress(MouseButtonKind.Left, 9);
+            mgr.OnMouseMove(400, 0, 10);
+            Assert(mgr.Groups.Single().Keys.Single().Name == "Drag", "Drag can be enabled independently");
+            mgr.OnMouseButtonRelease(MouseButtonKind.Left, 11);
+            Assert(mgr.PressedKeys.Count == 0, "Drag released");
+            cfg.General.AllowedKeys = new() { "ControlLeft", "Left" };
+            mgr.OnKeyPress("ControlLeft", 12);
+            mgr.OnMouseButtonPress(MouseButtonKind.Left, 13);
+            mgr.OnMouseMove(600, 0, 14);
+            Assert(mgr.Groups.Single().Keys.Select(k => k.Name).SequenceEqual(new[] { "ControlLeft", "Left" }), "Hidden drag stays hidden");
         }
 
         private static void TestGamingFilter()
@@ -947,6 +981,33 @@ namespace Keyviz.Tests
             Assert(!rExact.Unavailable && rExact.Display == virt, "exact deviceName resolves");
         }
 
+        private static void TestEffects()
+        {
+            string[] ids = { "shimmer", "pulse", "ripple", "double-ripple", "impact", "sparks", "rainbow-rim", "aurora", "orbit", "stars" };
+            foreach (var id in ids)
+                Assert(EffectPicker.Normalize(id) == id, "Single effects must keep their original IDs");
+            for (int mask = 0; mask < (1 << ids.Length); mask++)
+            {
+                string raw = string.Join(",", ids.Where((id, i) => (mask & (1 << i)) != 0));
+                string normalized = EffectPicker.Normalize(raw);
+                var enabled = normalized.Split(',');
+                Assert(normalized == EffectPicker.Normalize(normalized), "Effect normalization is stable");
+                Assert(!enabled.Contains("ripple") || !enabled.Contains("double-ripple"), "Only one wave animator");
+                Assert(!enabled.Contains("impact") || !enabled.Intersect(new[] { "ripple", "double-ripple", "pulse" }).Any(), "Impact owns pulse and wave");
+                foreach (var id in new[] { "orbit", "stars", "rainbow-rim", "aurora", "sparks", "shimmer" })
+                    Assert(raw.Contains(id) == enabled.Contains(id), $"Independent layer {id} must survive");
+            }
+            Assert(EffectPicker.Normalize("impact,pulse") == "pulse", "Latest selection wins");
+            var cfg = new AppConfig();
+            cfg.Appearance.KeycapEffect = "rainbow-rim,stars";
+            cfg.GameKeys.Effects = "orbit,aurora";
+            cfg.Gamepad.Effects = "stars,ripple";
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg))!;
+            Assert(restored.Appearance.KeycapEffect == cfg.Appearance.KeycapEffect &&
+                   restored.GameKeys.Effects == cfg.GameKeys.Effects && restored.Gamepad.Effects == cfg.Gamepad.Effects,
+                "Each HUD persists its own combination");
+        }
+
         private static void TestMascotControlAndHandClassification()
         {
             Assert(MascotOverlayControl.ClassifyKeyHand("KeyW").IsLeftHand, "KeyW is left hand");
@@ -978,9 +1039,27 @@ namespace Keyviz.Tests
                             Assert(ctrl.DesiredSize.Width >= 240 && ctrl.DesiredSize.Height >= 180, $"Mascot theme {theme} size {ctrl.DesiredSize}");
                         }
 
+                        var tiles = ((Canvas)ctrl.FindName("KeyDeck")).Children.Cast<Border>().ToArray();
+                        Assert(tiles.All(k => k.Child.RenderTransform is RotateTransform { Angle: 180 }), "All keyboard legends face the pet");
+                        var w = MascotKeyboard.Keys.Single(k => k.Id == "KeyW");
+                        var p = MascotKeyboard.Keys.Single(k => k.Id == "KeyP");
+                        var space = MascotKeyboard.Keys.Single(k => k.Id == "Space");
+                        Assert(w.X > p.X && space.Y < w.Y, "Keyboard faces the pet");
+                        string[] LitKeys() => tiles.Where(k => k.Opacity == 1).Select(k => ((TextBlock)k.Child).Text).ToArray();
                         long now = Environment.TickCount64;
                         ctrl.UpdateInputState(new[] { "KeyW" }, Array.Empty<MouseButtonKind>(), 0, 0.3, 0.4, ActiveInputMode.Keyboard, null, now);
                         Assert(ctrl.CurrentPoseName == "left", $"Expected left pose, got {ctrl.CurrentPoseName}");
+
+                        Assert(LitKeys().SequenceEqual(new[] { "W" }), "Only W lights up");
+                        ctrl.TickAnimation(now + 150);
+                        Assert(ctrl.CurrentPoseName == "left", "Held key keeps its pose");
+                        ctrl.UpdateInputState(new[] { "KeyW", "KeyJ" }, Array.Empty<MouseButtonKind>(), 0, 0.3, 0.4, ActiveInputMode.Keyboard, null, now + 155);
+                        Assert(LitKeys().SequenceEqual(new[] { "W", "J" }), "Two keys light independently");
+                        ctrl.UpdateInputState(Array.Empty<string>(), new[] { MouseButtonKind.Left }, 0, 0.3, 0.4, ActiveInputMode.Keyboard, null, now + 170);
+                        var left = (System.Windows.Shapes.Path)ctrl.FindName("MiniMouseLmb");
+                        var right = (System.Windows.Shapes.Path)ctrl.FindName("MiniMouseRmb");
+                        Assert(left.Data.Bounds.Left > right.Data.Bounds.Left && left.Data.Bounds.Top >= 160, "Mouse faces the pet");
+                        Assert(left.Fill != right.Fill && LitKeys().Length == 0, "Mouse click does not light the keyboard");
 
                         ctrl.UpdateInputState(new[] { "KeyP" }, Array.Empty<MouseButtonKind>(), 0, 0.7, 0.4, ActiveInputMode.Keyboard, null, now + 200);
                         Assert(ctrl.CurrentPoseName == "right", $"Expected right pose, got {ctrl.CurrentPoseName}");
@@ -1041,6 +1120,9 @@ namespace Keyviz.Tests
                 using var respGuard = resp;
                 Assert(resp.IsSuccessStatusCode, $"GET {route} expected 200, got {resp.StatusCode}");
                 string body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (route == "/bongo")
+                    Assert(body.Contains("KeyDeck") && body.Contains("KeyW") && !body.Contains("__LAYOUT__") &&
+                           body.Contains("requestAnimationFrame") && body.Contains("rotate(180 ") && body.Contains("mouseGrip"), "Browser source uses the shared keyboard layout and frame animation");
                 if (route == "/state")
                 {
                     Assert(body.Contains("KeyW", StringComparison.Ordinal), "/state must include KeyW");

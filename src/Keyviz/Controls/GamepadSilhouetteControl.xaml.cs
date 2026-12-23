@@ -37,6 +37,7 @@ namespace Keyviz.Controls
             _useFaceColors = settings.UseFaceButtonColors;
             _configuredLayout = settings.Layout;
             var accentColor = UiHelpers.ParseColor(settings.AccentColor, Color.FromRgb(0x3A, 0x86, 0xFF));
+            PressLights.Configure(settings.Effects, accentColor);
             _accentBrush = new SolidColorBrush(accentColor);
             var accentLight = Color.FromRgb(
                 (byte)Math.Min(255, accentColor.R + (255 - accentColor.R) * 0.22),
@@ -204,6 +205,24 @@ namespace Keyviz.Controls
             LeftStickWell.Stroke = lsPressed ? _accentBrush : _idleBtnBorder;
             RightStickOuter.Fill = rsPressed ? _accentBrush : _idleStickFill;
             RightStickWell.Stroke = rsPressed ? _accentBrush : _idleBtnBorder;
+
+            PressLights.Update(BtnSouth, snapshot.IsPressed(GamepadButton.South));
+            PressLights.Update(BtnEast, snapshot.IsPressed(GamepadButton.East));
+            PressLights.Update(BtnWest, snapshot.IsPressed(GamepadButton.West));
+            PressLights.Update(BtnNorth, snapshot.IsPressed(GamepadButton.North));
+            PressLights.Update(LbPath, snapshot.IsPressed(GamepadButton.LB));
+            PressLights.Update(RbPath, snapshot.IsPressed(GamepadButton.RB));
+            PressLights.Update(LtBorder, snapshot.IsPressed(GamepadButton.LT));
+            PressLights.Update(RtBorder, snapshot.IsPressed(GamepadButton.RT));
+            PressLights.Update(DPadUp, snapshot.IsPressed(GamepadButton.DPadUp));
+            PressLights.Update(DPadDown, snapshot.IsPressed(GamepadButton.DPadDown));
+            PressLights.Update(DPadLeft, snapshot.IsPressed(GamepadButton.DPadLeft));
+            PressLights.Update(DPadRight, snapshot.IsPressed(GamepadButton.DPadRight));
+            PressLights.Update(LeftStickOuter, snapshot.IsPressed(GamepadButton.LS));
+            PressLights.Update(RightStickOuter, snapshot.IsPressed(GamepadButton.RS));
+            PressLights.Update(StartBtn, snapshot.IsPressed(GamepadButton.Start));
+            PressLights.Update(BackBtn, snapshot.IsPressed(GamepadButton.Back));
+            PressLights.Update(GuideBtn, snapshot.IsPressed(GamepadButton.Guide));
         }
 
         private void SetFaceButton(Border border, TextBlock label, bool pressed, string colorHex)

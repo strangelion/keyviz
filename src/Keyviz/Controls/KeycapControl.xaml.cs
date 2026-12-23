@@ -417,27 +417,20 @@ namespace Keyviz.Controls
 
         internal void PlayEffect(string effectKind, Color accentColor, int durationMs)
         {
-            switch (effectKind)
+            string effects = EffectPicker.Normalize(effectKind);
+            foreach (var effect in effects.Split(','))
             {
-                case "shimmer":
-                    PlayShimmer(durationMs);
-                    break;
-                case "ripple":
-                    PlayRipple(accentColor, durationMs);
-                    break;
-                case "double-ripple":
-                    PlayDoubleRipple(accentColor, durationMs);
-                    break;
-                case "pulse":
-                    PlayPressPulse(durationMs);
-                    break;
-                case "impact":
-                    PlayImpactFlash(accentColor, durationMs);
-                    break;
-                case "sparks":
-                    PlaySparks(accentColor, durationMs);
-                    break;
+                switch (effect)
+                {
+                    case "shimmer": PlayShimmer(durationMs); break;
+                    case "ripple": PlayRipple(accentColor, durationMs); break;
+                    case "double-ripple": PlayDoubleRipple(accentColor, durationMs); break;
+                    case "pulse": PlayPressPulse(durationMs); break;
+                    case "impact": PlayImpactFlash(accentColor, durationMs); break;
+                    case "sparks": PlaySparks(accentColor, durationMs, !effects.Contains("impact")); break;
+                }
             }
+            PressLights.Play(OuterShell, effects, accentColor, durationMs);
         }
 
         public void PlayShimmer(int durationMs)
@@ -497,11 +490,11 @@ namespace Keyviz.Controls
             PlayPressPulse(durationMs);
         }
 
-        private void PlaySparks(Color accentColor, int durationMs)
+        private void PlaySparks(Color accentColor, int durationMs, bool flash)
         {
             var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 330, 475, 865));
             SparkRays.Play(accentColor, duration);
-            PlaySparkCore(accentColor, duration);
+            if (flash) PlaySparkCore(accentColor, duration);
         }
 
         private void PlaySparkCore(Color accentColor, TimeSpan duration)

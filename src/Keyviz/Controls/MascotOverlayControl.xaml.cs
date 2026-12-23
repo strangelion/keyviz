@@ -30,8 +30,15 @@ namespace Keyviz.Controls
         private bool _editMode;
         private long _lastActivityMs = Environment.TickCount64;
         private long _pawDownUntilMs;
-        private long _mouseClickUntilMs;
-        private int _lastZone = 1;
+        private long _mouseClickUntilMs, _leftToeUntil, _rightToeUntil;
+        private bool _leftClick, _rightClick;
+        private readonly Dictionary<string, Border> _keys = new();
+        private readonly HashSet<string> _heldKeys = new();
+        private readonly HashSet<string> _incoming = new();
+        private double _targetX = 211, _targetY = 107, _mx, _my;
+        private long _lastFrame;
+        private bool _animating, _mouseDown;
+        private Brush _idleInk = Brushes.Black, _activeInk = Brushes.White;
         private long _nextBlinkMs = Environment.TickCount64 + 3400;
         private long _blinkEndMs;
 
@@ -61,6 +68,25 @@ namespace Keyviz.Controls
         public MascotOverlayControl()
         {
             InitializeComponent();
+            foreach (var key in MascotKeyboard.Keys)
+            {
+                var tile = new Border
+                {
+                    Width = key.Width, Height = 13, CornerRadius = new CornerRadius(3),
+                    Child = new TextBlock
+                    {
+                        RenderTransformOrigin = new Point(.5, .5), RenderTransform = new RotateTransform(180),
+                        Text = key.Label, FontSize = key.Width < 20 && key.Label.Length > 1 ? 7 : 10,
+                        FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.Bold,
+                        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+                    }
+                };
+                Canvas.SetLeft(tile, key.X);
+                Canvas.SetTop(tile, key.Y);
+                KeyDeck.Children.Add(tile);
+                _keys.Add(key.Id, tile);
+            }
+            Unloaded += (_, _) => StopMotion();
             ApplyTheme("classic-cat", "#3A86FF");
         }
 
@@ -146,12 +172,12 @@ namespace Keyviz.Controls
                 _keyIdleBrush = new SolidColorBrush(Color.FromRgb(0xEB, 0xDF, 0xCE));
                 _mouseIdleBrush = new SolidColorBrush(Color.FromRgb(0xE8, 0xDC, 0xCC));
             }
-            else // classic-cat (authentic BongoCat white & bold black ink)
+            else
             {
-                fur = Color.FromRgb(0xFF, 0xFF, 0xFF);
+                fur = Color.FromRgb(0xFF, 0xF6, 0xE7);
                 earInner = Color.FromRgb(0xFF, 0xB3, 0xC6);
-                stroke = Color.FromRgb(0x18, 0x18, 0x1B);
-                deskTop = Color.FromRgb(0xFF, 0xFF, 0xFF);
+                stroke = Color.FromRgb(0x36, 0x2D, 0x40);
+                deskTop = Color.FromRgb(0xD8, 0xDE, 0xF2);
                 padFill = Color.FromRgb(0xC9, 0xCF, 0xD8);
                 _keyIdleBrush = new SolidColorBrush(Color.FromRgb(0xE9, 0xED, 0xF3));
                 _mouseIdleBrush = new SolidColorBrush(Color.FromRgb(0xE9, 0xED, 0xF3));
@@ -169,12 +195,15 @@ namespace Keyviz.Controls
             LeftEarInner.Fill = innerBrush;
             RightEarInner.Fill = innerBrush;
 
-            MouseArmFill.Fill = furBrush;
-            MouseArmFill.Stroke = strokeBrush;
-            RightPawIdleFill.Fill = furBrush;
-            RightPawIdleFill.Stroke = strokeBrush;
-            RightPawDownFill.Fill = furBrush;
-            RightPawDownFill.Stroke = strokeBrush;
+            MouseArmFill.Stroke = MousePalm.Fill = MouseLeftToe.Fill = MouseRightToe.Fill = furBrush;
+            MouseArmOutline.Stroke = MousePalm.Stroke = MouseLeftToe.Stroke = MouseRightToe.Stroke = strokeBrush;
+            ArmFur.Stroke = PawFill.Fill = furBrush;
+            ArmOutline.Stroke = PawFill.Stroke = strokeBrush;
+            _idleInk = isCyber ? Brushes.White : Brushes.MidnightBlue;
+            _activeInk = (accentColor.R * 299 + accentColor.G * 587 + accentColor.B * 114) > 147000
+                ? Brushes.Black : Brushes.White;
+            foreach (var (id, tile) in _keys) PaintKey(tile, _heldKeys.Contains(id));
+
             GpLeftPawFill.Fill = furBrush;
             GpLeftPawFill.Stroke = strokeBrush;
             GpRightPawFill.Fill = furBrush;
@@ -257,25 +286,48 @@ namespace Keyviz.Controls
 
             bool leftActive = false;
             bool rightKeyActive = false;
-            bool[] zoneLit = new bool[5];
+            _incoming.Clear();
 
             if (!useGamepadPose)
             {
                 foreach (var k in pressedKeys)
                 {
-                    if (k is "Left" or "Right" or "Middle" or "Back" or "Forward" or "Drag" or "ScrollUp" or "ScrollDown"
-                        || k.StartsWith("Gamepad_", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-                    var (isLeft, zone) = ClassifyKeyHand(k);
-                    zoneLit[Math.Clamp(zone, 0, 4)] = true;
-                    _lastZone = zone;
+                    if (KeyMaps.IsMouseKey(k) || KeyMaps.IsGamepadKey(k)) continue;
+                    _incoming.Add(k);
+                    var (isLeft, _) = ClassifyKeyHand(k);
                     if (isLeft) leftActive = true;
                     else rightKeyActive = true;
                 }
             }
 
+            if (!_heldKeys.SetEquals(_incoming))
+            {
+                foreach (string id in _heldKeys)
+                    if (!_incoming.Contains(id) && _keys.TryGetValue(id, out var old)) PaintKey(old, false);
+                string? target = null;
+                foreach (string id in _incoming)
+                {
+                    if (!_keys.TryGetValue(id, out var tile)) continue;
+                    if (!_heldKeys.Contains(id))
+                    {
+                        PaintKey(tile, true);
+                        target = id;
+                    }
+                    else target ??= id;
+                }
+                _heldKeys.Clear();
+                _heldKeys.UnionWith(_incoming);
+                if (_incoming.Count != 0)
+                {
+                    if (target != null)
+                    {
+                        var tile = _keys[target];
+                        _targetX = Canvas.GetLeft(tile) + tile.Width / 2;
+                        _targetY = Canvas.GetTop(tile) - 11;
+                    }
+                    else (_targetX, _targetY) = (211, 107);
+                }
+            }
             bool keyAny = leftActive || rightKeyActive;
             bool mouseL = pressedMouseButtons.Contains(MouseButtonKind.Left);
             bool mouseR = pressedMouseButtons.Contains(MouseButtonKind.Right);
@@ -311,39 +363,32 @@ namespace Keyviz.Controls
                 MiniGpRbGlow.Fill = (gp.Buttons & (GamepadButton.RB | GamepadButton.RT)) != 0 ? _accentBrush : _keyIdleBrush;
 
                 MouseArmGroup.Visibility = Visibility.Collapsed;
-                RightPawIdle.Visibility = Visibility.Collapsed;
-                RightPawDown.Visibility = Visibility.Collapsed;
+                KeyboardArm.Visibility = Visibility.Collapsed;
+                _mouseDown = false;
+                HeadMotion.X = HeadMotion.Y = 0;
                 CurrentPoseName = "gamepad";
             }
             else
             {
                 MouseArmGroup.Visibility = Visibility.Visible;
 
-                // Highlight tilted keyboard zones
-                Rectangle[] zones = { KeyZone0, KeyZone1, KeyZone2, KeyZone3, KeyZone4 };
-                for (int i = 0; i < 5; i++)
-                {
-                    zones[i].Fill = zoneLit[i] ? _accentBrush : _keyIdleBrush;
-                }
-
-                // Move mini mouse & left cat arm smoothly across tilted left mouse pad
-                double clampedX = Math.Clamp(normMouseX, 0, 1);
-                double clampedY = Math.Clamp(normMouseY, 0, 1);
-                double mx = _settings.FollowMouseOnPad ? (clampedX - 0.5) * 32.0 : 0.0;
-                double my = _settings.FollowMouseOnPad ? (clampedY - 0.5) * 16.0 + mx * 0.13 : 0.0;
-                MiniMouseTransform.X = mx;
-                MiniMouseTransform.Y = my;
+                KeyboardArm.Visibility = Visibility.Visible;
+                _mx = _settings.FollowMouseOnPad ? (Math.Clamp(normMouseX, 0, 1) - .5) * 19 : 0;
+                _my = _settings.FollowMouseOnPad ? (Math.Clamp(normMouseY, 0, 1) - .5) * 14 : 0;
+                _mouseDown = mouseAny;
+                _leftClick = mouseL;
+                _rightClick = mouseR;
+                if (mouseL) _leftToeUntil = nowMs + 100;
+                if (mouseR) _rightToeUntil = nowMs + 100;
+                MiniWheel.Stroke = wheelDir != 0 || pressedMouseButtons.Contains(MouseButtonKind.Middle) ? _accentBrush : Brushes.DarkSlateBlue;
                 MiniMouseLmb.Fill = mouseL ? _accentBrush : _mouseIdleBrush;
                 MiniMouseRmb.Fill = mouseR ? _accentBrush : _mouseIdleBrush;
-
-                MouseArmTransform.X = mx * 0.55;
-                MouseArmTransform.Y = my * 0.5 + (mouseAny ? 3.5 : 0.0);
-
-                // Iconic BongoCat right paw: raised showing pink toe beans when idle, slaps down on tilted keyboard on press
-                RightPawIdle.Visibility = pawSlap ? Visibility.Collapsed : Visibility.Visible;
-                RightPawDown.Visibility = pawSlap ? Visibility.Visible : Visibility.Collapsed;
-                RightPawDownTransform.X = (_lastZone - 2) * 18.0;
-                RightPawDownTransform.Y = (_lastZone - 2) * 2.5;
+                if (!_animating && !IsUsingCustomSprites && IsLoaded)
+                {
+                    _lastFrame = nowMs;
+                    CompositionTarget.Rendering += Animate;
+                    _animating = true;
+                }
 
                 if (leftActive && rightKeyActive) CurrentPoseName = "both";
                 else if (leftActive) CurrentPoseName = "left";
@@ -354,7 +399,7 @@ namespace Keyviz.Controls
                 else CurrentPoseName = "idle";
             }
 
-            bool isHappy = pawSlap || nowMs < _mouseClickUntilMs;
+            bool isHappy = !useGamepadPose && (pawSlap || nowMs < _mouseClickUntilMs);
             UpdateEyes(nowMs, isHappy);
 
             if (_settings.ShowKeyBadge)
@@ -417,7 +462,7 @@ namespace Keyviz.Controls
             {
                 foreach (var k in pressedKeys)
                 {
-                    if (k is "Left" or "Right" or "Middle" or "Back" or "Forward" or "Drag") continue;
+                    if (KeyMaps.IsMouseKey(k) || KeyMaps.IsGamepadKey(k)) continue;
                     var info = KeyMaps.GetDisplayInfo(k);
                     parts.Add(info.ShortLabel ?? info.Label);
                     if (parts.Count >= 3) break;
@@ -443,6 +488,57 @@ namespace Keyviz.Controls
             return string.Join(" + ", parts);
         }
 
+        private void PaintKey(Border key, bool active)
+        {
+            key.Background = active ? _accentBrush : _keyIdleBrush;
+            ((TextBlock)key.Child).Foreground = active ? _activeInk : _idleInk;
+            key.Opacity = active ? 1 : .92;
+        }
+
+        private void StopMotion()
+        {
+            CompositionTarget.Rendering -= Animate;
+            _animating = false;
+        }
+
+        private void Animate(object? sender, EventArgs args)
+        {
+            if (!IsVisible || IsUsingCustomSprites || CurrentPoseName == "gamepad")
+            {
+                StopMotion();
+                return;
+            }
+            long now = Environment.TickCount64;
+            double dt = Math.Clamp(now - _lastFrame, 1, 64);
+            _lastFrame = now;
+            bool down = _heldKeys.Count > 0 || now < _pawDownUntilMs;
+            double blend = 1 - Math.Exp(-dt / (down ? 32 : 62));
+            double error = 0;
+            double Follow(double current, double target)
+            {
+                double delta = target - current;
+                if (Math.Abs(delta) < .08) return target;
+                error += Math.Abs(delta);
+                return current + delta * blend;
+            }
+
+            ArmOutline.X2 = ArmFur.X2 = PawMotion.X = Follow(PawMotion.X, down ? _targetX : 211);
+            ArmOutline.X1 = ArmFur.X1 = Math.Clamp(PawMotion.X + 28, 136, 207);
+            ArmOutline.Y2 = ArmFur.Y2 = PawMotion.Y = Follow(PawMotion.Y, down ? _targetY : 107);
+            HeadMotion.X = Follow(HeadMotion.X, down ? (_targetX - 163) * .043 : 0);
+            HeadMotion.Y = Follow(HeadMotion.Y, down ? 3 : 0);
+            // The paw drives the mouse. Both share a grip point and rotate with the forearm.
+            MouseArmTransform.X = Follow(MouseArmTransform.X, _mx);
+            MouseArmTransform.Y = Follow(MouseArmTransform.Y, _my);
+            double gripX = MouseArmOutline.X2 = MouseArmFill.X2 = 38 + MouseArmTransform.X;
+            double gripY = MouseArmOutline.Y2 = MouseArmFill.Y2 = 146 + MouseArmTransform.Y;
+            MouseAngle.Angle = Math.Atan2(70 - gripX, gripY - 107) * 120 / Math.PI;
+            LeftToePress.Y = Follow(LeftToePress.Y, _leftClick || now < _leftToeUntil ? 4 : 0);
+            RightToePress.Y = Follow(RightToePress.Y, _rightClick || now < _rightToeUntil ? 4 : 0);
+            if (error == 0 && (_heldKeys.Count > 0 || !down) &&
+                (_leftClick || now >= _leftToeUntil) && (_rightClick || now >= _rightToeUntil)) StopMotion();
+        }
+
         private void UpdateEyes(long nowMs, bool isHappy)
         {
             if (isHappy)
@@ -461,12 +557,8 @@ namespace Keyviz.Controls
 
         public void TickAnimation(long nowMs)
         {
-            if (CurrentPoseName is "left" or "right" or "both" && nowMs >= _pawDownUntilMs)
-            {
-                RightPawDown.Visibility = Visibility.Collapsed;
-                RightPawIdle.Visibility = Visibility.Visible;
-                CurrentPoseName = "idle";
-            }
+            if (_heldKeys.Count > 0 || _mouseDown)
+                _lastActivityMs = nowMs;
 
             if (nowMs >= _nextBlinkMs)
             {
@@ -474,7 +566,8 @@ namespace Keyviz.Controls
                 _nextBlinkMs = nowMs + 3200 + ((nowMs * 17) % 1800);
             }
 
-            bool isHappy = nowMs < _pawDownUntilMs || nowMs < _mouseClickUntilMs;
+            bool isHappy = CurrentPoseName != "gamepad" &&
+                (_heldKeys.Count > 0 || _mouseDown || nowMs < _pawDownUntilMs || nowMs < _mouseClickUntilMs);
             UpdateEyes(nowMs, isHappy);
 
             if (_editMode || !_settings.AutoHideWhenIdle)

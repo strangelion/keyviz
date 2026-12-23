@@ -111,6 +111,7 @@
         </Border>
 
         <!-- Press count badge -->
+        <local:PressLightLayer x:Name="PressLights" IsHitTestVisible="False"/>
         <Border x:Name="CountBadge"
                 Background="#EF4444"
                 CornerRadius="8"

@@ -56,129 +56,67 @@
             </Border>
 
             <Grid Width="280" Height="212">
-                <!-- Layer A: Hand-drawn BongoCat 3/4 angled desk scene -->
                 <Canvas x:Name="VectorScene" Width="280" Height="212" ClipToBounds="True">
                     <Canvas.Clip>
                         <RectangleGeometry Rect="0,0,280,212" RadiusX="12" RadiusY="12"/>
                     </Canvas.Clip>
 
-                    <!-- Plump asymmetric BongoCat silhouette behind the tilted desk -->
                     <Canvas x:Name="CharacterGroup">
-                        <!-- Inner ear tints (drawn on top of ear outlines via separate paths below) -->
-                        <Path x:Name="CatBodyPath"
-                              Data="M 60,126 C 64,66 102,42 126,18 C 131,12 139,14 142,20 L 154,36 C 176,34 198,42 216,54 L 236,42 C 242,38 247,43 245,50 L 234,82 C 240,104 238,132 232,148 Z"
-                              Fill="#FFFFFFFF" Stroke="#FF18181B" StrokeThickness="3.6" StrokeLineJoin="Round"/>
-
-                        <!-- Shiba Inu white cheek/brow markings -->
+                        <Canvas.RenderTransform><TranslateTransform x:Name="HeadMotion"/></Canvas.RenderTransform>
+                        <Path Data="M 197,114 C 250,133 260,96 245,84 C 237,78 237,70 244,66 C 263,56 285,101 254,125 L 202,132 Z" Fill="#FFBC86" Stroke="#392E40" StrokeThickness="3"/>
+                        <Path Data="M 241,80 Q 244,74 258,72" Stroke="#FFF0D7" StrokeThickness="7"/>
+                        <Path x:Name="CatBodyPath" Data="M 66,123 Q 45,94 68,58 L 74,19 Q 76,6 87,13 L 117,30 Q 139,24 163,30 L 194,12 Q 205,6 207,21 L 212,58 Q 236,94 214,123 Z" StrokeThickness="3.6" StrokeLineJoin="Round"/>
+                        <Path x:Name="LeftEarInner" Data="M 82,47 L 84,23 Q 84,20 88,23 L 105,34 Z"/>
+                        <Path x:Name="RightEarInner" Data="M 175,34 L 192,23 Q 196,20 196,24 L 198,47 Z"/>
+                        <Path Data="M 119,30 Q 127,59 132,29 M 134,28 Q 141,68 148,28 M 151,29 Q 155,58 163,31" Fill="#FFAF77" Opacity=".82"/>
+                        <Path Data="M 64,72 Q 68,113 104,114 L 178,114 Q 215,110 216,72 Q 233,102 210,122 L 70,122 Q 48,98 64,72" Fill="#AB8193" Opacity=".18"/>
                         <Canvas x:Name="ShibaMarksGroup" Visibility="Collapsed">
-                            <Path Data="M 96,76 C 110,58 178,66 196,94 C 204,110 198,134 176,138 L 96,126 Z" Fill="#FFFFF7EC"/>
-                            <Ellipse Canvas.Left="114" Canvas.Top="56" Width="13" Height="7" Fill="#FFFFF7EC"/>
-                            <Ellipse Canvas.Left="166" Canvas.Top="64" Width="13" Height="7" Fill="#FFFFF7EC"/>
+                            <Path Data="M 66,86 Q 96,108 120,86 Q 140,69 160,86 Q 184,108 214,86 Q 223,111 208,120 H 72 Q 58,108 66,86" Fill="#FFF0D8"/>
+                            <Path Data="M 96,58 L 108,54 M 172,54 L 184,58" Stroke="#FFF0D8" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Canvas>
-
-                        <!-- Subtle ear inner accents -->
-                        <Path x:Name="LeftEarInner" Data="M 124,39 L 132,26 L 142,38 Z" Fill="#FFFFB3C6" Opacity="0.85"/>
-                        <Path x:Name="RightEarInner" Data="M 222,60 L 235,51 L 230,68 Z" Fill="#FFFFB3C6" Opacity="0.85"/>
-
-                        <!-- Cyber Cat Headset -->
                         <Canvas x:Name="CyberHeadsetGroup" Visibility="Collapsed">
-                            <Path Data="M 88,68 C 102,22 206,28 228,84"
-                                  Stroke="#FF1E293B" StrokeThickness="7.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
-                            <Path x:Name="HeadsetGlowArc"
-                                  Data="M 106,46 C 132,26 188,32 214,62"
-                                  Stroke="#FF3A86FF" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
-                            <Border Canvas.Left="76" Canvas.Top="66" Width="18" Height="32" CornerRadius="7" Background="#FF1E293B" BorderBrush="#FF3A86FF" BorderThickness="2"/>
-                            <Border Canvas.Left="216" Canvas.Top="82" Width="18" Height="32" CornerRadius="7" Background="#FF1E293B" BorderBrush="#FF3A86FF" BorderThickness="2"/>
+                            <Path Data="M 58,83 C 54,-12 226,-12 222,83" Stroke="#10162C" StrokeThickness="12"/>
+                            <Path x:Name="HeadsetGlowArc" Data="M 58,83 C 54,-12 226,-12 222,83" StrokeThickness="3"/>
+                            <Path Data="M 54,67 V 88 M 226,67 V 88" Stroke="#7084A7" StrokeThickness="19" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Canvas>
-
-                        <!-- Soft rosy cheeks -->
-                        <Ellipse x:Name="LeftBlush" Canvas.Left="100" Canvas.Top="86" Width="19" Height="9.5" Fill="#55FF7AA2"/>
-                        <Ellipse x:Name="RightBlush" Canvas.Left="168" Canvas.Top="96" Width="19" Height="9.5" Fill="#55FF7AA2"/>
-
-                        <!-- Iconic BongoCat round dot eyes -->
+                        <Path Data="M 85,90 L 96,90 M 184,90 L 195,90" Stroke="#FF91A7" StrokeThickness="9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity=".75"/>
+                        <Path Data="M 76,82 L 50,77 M 75,91 L 49,94 M 204,82 L 230,77 M 205,91 L 231,94" Stroke="#493B50" StrokeThickness="2.4"/>
                         <Canvas x:Name="EyesOpenGroup">
-                            <Ellipse x:Name="LeftEyeOpen" Canvas.Left="114" Canvas.Top="70" Width="10.5" Height="11.5" Fill="#FF18181B"/>
-                            <Ellipse x:Name="RightEyeOpen" Canvas.Left="166" Canvas.Top="78" Width="10.5" Height="11.5" Fill="#FF18181B"/>
+                            <Ellipse x:Name="LeftEyeOpen" Canvas.Left="96" Canvas.Top="66" Width="15" Height="18"/>
+                            <Ellipse x:Name="RightEyeOpen" Canvas.Left="169" Canvas.Top="66" Width="15" Height="18"/>
+                            <Path Data="M 100,71 h 1 M 173,71 h 1" Stroke="White" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path Data="M 106,79 h 1 M 179,79 h 1" Stroke="#FFCEAC" StrokeThickness="2.5"/>
                         </Canvas>
-
-                        <!-- Blinking eyes -->
                         <Canvas x:Name="EyesBlinkGroup" Visibility="Collapsed">
-                            <Path x:Name="LeftEyeBlink" Data="M 111,76 Q 119,82 127,77" Stroke="#FF18181B" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <Path x:Name="RightEyeBlink" Data="M 163,84 Q 171,90 179,85" Stroke="#FF18181B" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path x:Name="LeftEyeBlink" Data="M 96,77 Q 103,82 111,77" StrokeThickness="3"/>
+                            <Path x:Name="RightEyeBlink" Data="M 169,77 Q 177,82 184,77" StrokeThickness="3"/>
                         </Canvas>
-
-                        <!-- Happy ^ ^ eyes -->
                         <Canvas x:Name="EyesHappyGroup" Visibility="Collapsed">
-                            <Path x:Name="LeftEyeHappy" Data="M 111,79 Q 120,67 127,80" Stroke="#FF18181B" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <Path x:Name="RightEyeHappy" Data="M 163,87 Q 172,75 179,88" Stroke="#FF18181B" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path x:Name="LeftEyeHappy" Data="M 95,78 Q 103,63 112,78" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path x:Name="RightEyeHappy" Data="M 168,78 Q 177,63 185,78" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Canvas>
-
-                        <!-- Crisp cute ω mouth -->
-                        <Path x:Name="MouthPath"
-                              Data="M 131,80 Q 135,91 143,82 Q 149,94 156,84"
-                              Stroke="#FF18181B" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
+                        <Path Data="M 135,80 Q 140,78 145,80 Q 140,90 135,80" Fill="#DD798A"/>
+                        <Path x:Name="MouthPath" Data="M 128,87 Q 132,95 140,86 Q 148,95 152,87" StrokeThickness="2.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                     </Canvas>
-
-                    <!-- Angled BongoCat Desk (tilted down left-to-right!) -->
-                    <Path x:Name="DeskSurface"
-                          Data="M -6,118 L 288,156 L 288,218 L -6,218 Z"
-                          Fill="#FFFFFFFF" Stroke="#FF18181B" StrokeThickness="3.6" StrokeLineJoin="Round"/>
-                    <Line X1="-4" Y1="118.5" X2="286" Y2="156.5" x:Name="DeskRgbLine"
-                          Stroke="#FF3A86FF" StrokeThickness="3" Visibility="Collapsed"/>
-
-                    <!-- Props: Tilted Mouse Pad (LEFT) + Tilted Detailed Keyboard (RIGHT) -->
+                    <Path x:Name="DeskSurface" Data="M 20,109 H 260 Q 270,109 271,120 L 277,191 Q 279,206 265,206 H 15 Q 1,206 3,191 L 9,120 Q 10,109 20,109 Z" StrokeThickness="3"/>
+                    <Path x:Name="DeskRgbLine" Data="M 14,202 H 266" StrokeThickness="3"/>
                     <Canvas x:Name="KeyboardMouseProps">
-                        <!-- Tilted grey mouse pad on the left -->
-                        <Path x:Name="MousePadShape"
-                              Data="M 8,128 L 106,141 L 96,194 L -2,180 Z"
-                              Fill="#FFCBD5E1" Stroke="#FF94A3B8" StrokeThickness="2" StrokeLineJoin="Round"/>
-                        <Path Data="M 4,132 L 101,145" Stroke="#55FFFFFF" StrokeThickness="1.2"/>
-
-                        <!-- Mini mouse moving across left mouse pad -->
-                        <Canvas x:Name="MiniMouseGroup" Canvas.Left="38" Canvas.Top="148">
+                        <Path x:Name="MousePadShape" Data="M 23,125 H 55 Q 65,125 65,135 V 181 Q 65,193 53,193 H 21 Q 11,193 12,181 L 15,136 Q 16,125 23,125 Z"/>
+                        <Canvas x:Name="MiniMouseGroup">
                             <Canvas.RenderTransform>
                                 <TransformGroup>
-                                    <RotateTransform Angle="8"/>
-                                    <TranslateTransform x:Name="MiniMouseTransform" X="0" Y="0"/>
+                                    <RotateTransform x:Name="MouseAngle" CenterX="38" CenterY="149" Angle="26"/>
+                                    <TranslateTransform x:Name="MouseArmTransform"/>
                                 </TransformGroup>
                             </Canvas.RenderTransform>
-                            <Path Data="M 0,10 C 0,2 6,0 13,0 C 20,0 26,2 26,10 L 26,22 C 26,28 20,32 13,32 C 6,32 0,28 0,22 Z"
-                                  Fill="#FFFFFFFF" Stroke="#FF18181B" StrokeThickness="2.4"/>
-                            <Path x:Name="MiniMouseLmb" Data="M 1.5,10 C 1.5,3 6,1.5 12.5,1.5 L 12.5,13 L 1.5,13 Z" Fill="#FFE2E8F0"/>
-                            <Path x:Name="MiniMouseRmb" Data="M 13.5,1.5 C 20,1.5 24.5,3 24.5,10 L 24.5,13 L 13.5,13 Z" Fill="#FFE2E8F0"/>
-                            <Line X1="13" Y1="1.5" X2="13" Y2="13" Stroke="#FF18181B" StrokeThickness="1.5"/>
-                            <Line X1="1.5" Y1="13" X2="24.5" Y2="13" Stroke="#FF18181B" StrokeThickness="1.5"/>
+                            <Path Data="M 24,157 C 24,137 52,137 52,157 V 165 C 52,186 24,186 24,165 Z" Fill="#515975" Stroke="#302D40" StrokeThickness="2.2"/>
+                            <Path x:Name="MiniMouseLmb" Data="M 50,162 Q 50,175 39,175 V 162 Z"/>
+                            <Path x:Name="MiniMouseRmb" Data="M 37,175 Q 26,175 26,162 H 37 Z"/>
+                            <Path x:Name="MiniWheel" Data="M 38,164 V 171" Stroke="#394564" StrokeThickness="3"/>
                         </Canvas>
-
-                        <!-- Tilted detailed multi-row mechanical keyboard on the right -->
-                        <Canvas x:Name="TiltedKeyboard" Canvas.Left="114" Canvas.Top="135">
-                            <Canvas.RenderTransform>
-                                <MatrixTransform Matrix="0.985, 0.130, -0.26, 0.96, 12, 0"/>
-                            </Canvas.RenderTransform>
-                            <Border Width="148" Height="56" CornerRadius="6" Background="#FFF8FAFC" BorderBrush="#FF18181B" BorderThickness="2.5"/>
-                            <!-- 5 glowing key zones across detailed keyboard matrix -->
-                            <Rectangle x:Name="KeyZone0" Canvas.Left="5" Canvas.Top="5" Width="26" Height="46" RadiusX="3" RadiusY="3" Fill="#FFE2E8F0"/>
-                            <Rectangle x:Name="KeyZone1" Canvas.Left="33" Canvas.Top="5" Width="26" Height="46" RadiusX="3" RadiusY="3" Fill="#FFE2E8F0"/>
-                            <Rectangle x:Name="KeyZone2" Canvas.Left="61" Canvas.Top="5" Width="26" Height="46" RadiusX="3" RadiusY="3" Fill="#FFE2E8F0"/>
-                            <Rectangle x:Name="KeyZone3" Canvas.Left="89" Canvas.Top="5" Width="26" Height="46" RadiusX="3" RadiusY="3" Fill="#FFE2E8F0"/>
-                            <Rectangle x:Name="KeyZone4" Canvas.Left="117" Canvas.Top="5" Width="26" Height="46" RadiusX="3" RadiusY="3" Fill="#FFE2E8F0"/>
-                            <!-- Crisp multi-row keycap grid lines for authentic BongoCat keyboard look -->
-                            <Line X1="5" Y1="16" X2="143" Y2="16" Stroke="#FF18181B" StrokeThickness="1.3"/>
-                            <Line X1="5" Y1="27" X2="143" Y2="27" Stroke="#FF18181B" StrokeThickness="1.3"/>
-                            <Line X1="5" Y1="38" X2="143" Y2="38" Stroke="#FF18181B" StrokeThickness="1.3"/>
-                            <Line X1="18" Y1="5" X2="18" Y2="38" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="31" Y1="5" X2="31" Y2="51" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="45" Y1="5" X2="45" Y2="38" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="59" Y1="5" X2="59" Y2="38" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="73" Y1="5" X2="73" Y2="38" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="87" Y1="5" X2="87" Y2="38" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="101" Y1="5" X2="101" Y2="38" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="115" Y1="5" X2="115" Y2="51" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                            <Line X1="129" Y1="5" X2="129" Y2="51" Stroke="#FF18181B" StrokeThickness="1.1"/>
-                        </Canvas>
+                        <Path Data="M 78,116 H 257 Q 267,116 267,126 V 189 Q 267,200 257,200 H 78 Q 68,200 68,189 V 126 Q 68,116 78,116 Z" Fill="#39394F" Stroke="#272536" StrokeThickness="2"/>
+                        <Canvas x:Name="KeyDeck"/>
                     </Canvas>
-
-                    <!-- Props: Mini Gamepad -->
                     <Canvas x:Name="MiniGamepadProps" Visibility="Collapsed">
                         <Path x:Name="MiniGpBody"
                               Data="M 92,136 C 98,125 112,126 140,126 C 168,126 182,125 188,136 L 198,170 C 200,180 187,184 180,176 L 166,160 L 114,160 L 100,176 C 93,184 80,180 82,170 Z"
@@ -189,43 +127,28 @@
                         <Rectangle x:Name="MiniGpRbGlow" Canvas.Left="158" Canvas.Top="122" Width="22" Height="6" RadiusX="3" RadiusY="3" Fill="#FF334155"/>
                     </Canvas>
 
-                    <!-- Left Arm reaching smoothly onto the tilted mouse pad -->
                     <Canvas x:Name="MouseArmGroup">
-                        <Canvas.RenderTransform>
-                            <TranslateTransform x:Name="MouseArmTransform" X="0" Y="0"/>
-                        </Canvas.RenderTransform>
-                        <Path x:Name="MouseArmFill"
-                              Data="M 92,76 C 68,86 48,120 42,150 C 40,162 50,170 62,168 C 72,166 78,156 80,144 C 84,122 92,102 104,92"
-                              Fill="#FFFFFFFF" Stroke="#FF18181B" StrokeThickness="3.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                        <Path Data="M 48,156 Q 58,152 68,156" Stroke="#FF18181B" StrokeThickness="2" StrokeStartLineCap="Round"/>
-                        <Line X1="54" Y1="158" X2="53" Y2="166" Stroke="#FF18181B" StrokeThickness="1.8" StrokeStartLineCap="Round"/>
-                        <Line X1="62" Y1="158" X2="62" Y2="166" Stroke="#FF18181B" StrokeThickness="1.8" StrokeStartLineCap="Round"/>
+                        <Line x:Name="MouseArmOutline" X1="70" Y1="107" X2="38" Y2="146" StrokeThickness="30" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Line x:Name="MouseArmFill" X1="70" Y1="107" X2="38" Y2="146" StrokeThickness="24" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Canvas RenderTransform="{Binding RenderTransform, ElementName=MiniMouseGroup}">
+                            <Path x:Name="MousePalm" Data="M 26,140 C 16,159 59,159 50,140" StrokeThickness="2.8" StrokeLineJoin="Round"/>
+                            <Path x:Name="MouseRightToe" Data="M 24,146 C 22,161 37,164 38,150" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                <Path.RenderTransform><TranslateTransform x:Name="RightToePress"/></Path.RenderTransform>
+                            </Path>
+                            <Path x:Name="MouseLeftToe" Data="M 38,150 C 39,164 54,161 52,146" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                                <Path.RenderTransform><TranslateTransform x:Name="LeftToePress"/></Path.RenderTransform>
+                            </Path>
+                        </Canvas>
                     </Canvas>
-
-                    <!-- Right Paw: Raised Idle showing iconic pink toe beans! -->
-                    <Canvas x:Name="RightPawIdle" Canvas.Left="190" Canvas.Top="92">
-                        <Path x:Name="RightPawIdleFill"
-                              Data="M 2,48 C 0,24 10,2 28,2 C 44,2 50,18 44,48 C 36,56 12,56 2,48 Z"
-                              Fill="#FFFFFFFF" Stroke="#FF18181B" StrokeThickness="3.6" StrokeLineJoin="Round"/>
-                        <Ellipse Canvas.Left="12" Canvas.Top="16" Width="6.5" Height="7.5" Fill="#FFFF9CB4"/>
-                        <Ellipse Canvas.Left="22" Canvas.Top="12" Width="6.5" Height="7.5" Fill="#FFFF9CB4"/>
-                        <Ellipse Canvas.Left="32" Canvas.Top="16" Width="6" Height="7" Fill="#FFFF9CB4"/>
-                        <Ellipse Canvas.Left="15" Canvas.Top="27" Width="17" Height="13" Fill="#FFFF9CB4"/>
+                    <Canvas x:Name="KeyboardArm">
+                        <Line x:Name="ArmOutline" X1="207" Y1="106" X2="211" Y2="107" StrokeThickness="26" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Line x:Name="ArmFur" X1="207" Y1="106" X2="211" Y2="107" StrokeThickness="20" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Canvas>
+                            <Canvas.RenderTransform><TranslateTransform x:Name="PawMotion" X="211" Y="107"/></Canvas.RenderTransform>
+                            <Path x:Name="PawFill" Data="M -13,-4 C -17,15 16,15 13,-4 Q 12,-13 2,-12" StrokeThickness="2.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path Data="M -5,8 L -5,4 M 4,8 L 4,4" Stroke="#C38791" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Canvas>
                     </Canvas>
-
-                    <!-- Right Paw: Slapped down onto the tilted keyboard -->
-                    <Canvas x:Name="RightPawDown" Canvas.Left="170" Canvas.Top="124" Visibility="Collapsed">
-                        <Canvas.RenderTransform>
-                            <TranslateTransform x:Name="RightPawDownTransform" X="0" Y="0"/>
-                        </Canvas.RenderTransform>
-                        <Path x:Name="RightPawDownFill"
-                              Data="M 4,4 C 0,22 6,38 22,38 C 38,38 46,24 42,6 Z"
-                              Fill="#FFFFFFFF" Stroke="#FF18181B" StrokeThickness="3.6" StrokeLineJoin="Round"/>
-                        <Line X1="16" Y1="28" X2="15" Y2="36" Stroke="#FF18181B" StrokeThickness="2" StrokeStartLineCap="Round"/>
-                        <Line X1="26" Y1="28" X2="27" Y2="36" Stroke="#FF18181B" StrokeThickness="2" StrokeStartLineCap="Round"/>
-                    </Canvas>
-
-                    <!-- Gamepad-gripping paws -->
                     <Canvas x:Name="GamepadPawsGroup" Visibility="Collapsed">
                         <Path x:Name="GpLeftPawFill"
                               Data="M 78,128 C 74,146 78,162 94,162 C 106,162 112,150 106,130 Z"
@@ -237,7 +160,7 @@
 
                     <!-- Active Key Badge pill -->
                     <Border x:Name="KeyBadgeBorder"
-                            Canvas.Left="8" Canvas.Top="8"
+                            Canvas.Left="4" Canvas.Top="4" MaxWidth="272"
                             Background="#E6101520"
                             BorderBrush="#FF3A86FF"
                             BorderThickness="1.2"
@@ -246,7 +169,7 @@
                             Visibility="Collapsed">
                         <TextBlock x:Name="KeyBadgeText"
                                    Text="W"
-                                   FontSize="10.5"
+                                   FontSize="14"
                                    FontWeight="Bold"
                                    Foreground="White"
                                    FontFamily="Consolas, Segoe UI Variable Text, Microsoft YaHei UI"/>

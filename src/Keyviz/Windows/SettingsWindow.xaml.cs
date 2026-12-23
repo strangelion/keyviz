@@ -62,6 +62,7 @@ namespace Keyviz.Windows
         private readonly Action? _restartAsAdmin;
         private readonly Func<(bool KbHook, bool MsHook, bool TrayOk)>? _statusProvider;
         private readonly DispatcherTimer _statsTimer;
+        private readonly DispatcherTimer _mascotTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
         private readonly Random _rng = new Random();
 
         private bool _loading = true;
@@ -145,11 +146,18 @@ namespace Keyviz.Windows
                     c.Gamepad.UseCustomPosition = false;
                 });
             };
+            KcEffects.Changed += (_, _) =>
+            {
+                _configService.Update(c => c.Appearance.KeycapEffect = KcEffects.Value);
+                RenderKeycapPreview(animate: true);
+            };
+            GkEffects.Changed += (_, _) => _configService.Update(c => c.GameKeys.Effects = GkEffects.Value);
+            GpEffects.Changed += (_, _) => _configService.Update(c => c.Gamepad.Effects = GpEffects.Value);
             CustomFilterPicker.SelectionChanged += keys =>
             {
                 if (_loading) return;
                 _configService.Update(c => c.General.AllowedKeys = keys);
-                CustomFilterCountText.Text = $"已选 {keys.Count} 个按键（按住 Ctrl 点击可批量切换同类按键）";
+                UpdateFilterUi("custom", keys);
             };
             GameKeysPicker.SelectionChanged += keys =>
             {
@@ -190,7 +198,8 @@ namespace Keyviz.Windows
             _statsTimer.Start();
             UpdateStatusReadouts();
 
-            Closed += (_, _) => _statsTimer.Stop();
+            _mascotTimer.Tick += (_, _) => StepMascotPreview();
+            Closed += (_, _) => { _statsTimer.Stop(); _mascotTimer.Stop(); };
         }
 
         public void RefreshFromConfig() => LoadFromConfig();
@@ -315,7 +324,9 @@ namespace Keyviz.Windows
             LingerSlider.Value = cfg.General.LingerDurationMs;
             LingerVal.Text = $"{cfg.General.LingerDurationMs / 1000.0:F1}s";
             SelectComboTag(KcAnimCombo, cfg.Appearance.Animation);
-            SelectComboTag(KcEffectCombo, cfg.Appearance.KeycapEffect);
+            KcEffects.SetSelection(cfg.Appearance.KeycapEffect);
+            GkEffects.SetSelection(cfg.GameKeys.Effects);
+            GpEffects.SetSelection(cfg.Gamepad.Effects);
             AnimDurSlider.Value = cfg.Appearance.AnimationDurationMs;
             AnimDurVal.Text = $"{cfg.Appearance.AnimationDurationMs}ms";
 
@@ -476,7 +487,7 @@ namespace Keyviz.Windows
                 "none" => "显示所有键盘按键输入",
                 "modifiers" => "仅显示修饰键组合（如 Ctrl+C、Win+E）",
                 "gaming" => "仅显示游戏常用键位与鼠标事件",
-                "custom" => $"自定义过滤器：当前允许 {allowedKeys.Count} 个按键",
+                "custom" => "只显示选中的按键，组合键中的每个键单独判断",
                 _ => string.Empty
             };
             CustomFilterPanel.Visibility = filter == "custom" ? Visibility.Visible : Visibility.Collapsed;
@@ -520,7 +531,7 @@ namespace Keyviz.Windows
             string effect = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             int duration = cfg.Appearance.AnimationDurationMs;
             var accent = GlassBrushes.KeycapAccent(cfg.Keycap);
-            var rainbowRim = effect == "rainbow-rim" ? GlassBrushes.CreateAnimatedRainbowRimBrush() : null;
+            var rainbowRim = effect.Split(',').Contains("rainbow-rim") ? GlassBrushes.CreateAnimatedRainbowRimBrush() : null;
             long now = Environment.TickCount64;
             var repeatedKey = new KeyEventItem("KeyK", now);
             repeatedKey.Press(now);
@@ -561,6 +572,27 @@ namespace Keyviz.Windows
                 keycap.PlayEffect(effect, accent, duration);
         }
 
+        private int _previewStep;
+        private void StepMascotPreview()
+        {
+            if (!MascotPreview.IsVisible) return;
+            long now = Environment.TickCount64;
+            int step = _previewStep++ % 10;
+            string[] keys = step switch
+            {
+                0 => new[] { "KeyW" },
+                2 => new[] { "KeyD" },
+                4 => new[] { "KeyP" },
+                6 => new[] { "KeyW", "KeyJ" },
+                _ => Array.Empty<string>()
+            };
+            var buttons = step == 8 ? new[] { MouseButtonKind.Left } : Array.Empty<MouseButtonKind>();
+            MascotPreview.UpdateInputState(keys, buttons, 0,
+                .5 + Math.Sin(now / 450.0) * .4, .5 + Math.Cos(now / 600.0) * .35,
+                ActiveInputMode.Keyboard, null, now);
+            MascotPreview.TickAnimation(now);
+        }
+
         private void UpdateStatusReadouts()
         {
             var controllers = _gamepadService.GetConnectedControllers();
@@ -595,28 +627,8 @@ namespace Keyviz.Windows
                 }
             }
 
-            if (_mascotSimulating && MascotPreview != null)
-            {
-                long now = Environment.TickCount64;
-                int step = (int)((now / 260) % 5);
-                string[] simKeys = step switch
-                {
-                    0 => new[] { "KeyW" },
-                    1 => new[] { "KeyD" },
-                    2 => new[] { "KeyP" },
-                    3 => new[] { "KeyW", "KeyJ" },
-                    _ => Array.Empty<string>()
-                };
-                var simMouse = step == 4 ? new[] { MouseButtonKind.Left } : Array.Empty<MouseButtonKind>();
-                double nx = 0.5 + Math.Sin(now / 450.0) * 0.4;
-                double ny = 0.5 + Math.Cos(now / 600.0) * 0.35;
-                MascotPreview.UpdateInputState(simKeys, simMouse, 0, nx, ny, ActiveInputMode.Keyboard, null, now);
-                MascotPreview.TickAnimation(now);
-            }
-            else if (MascotPreview != null && PageBroadcast?.Visibility == Visibility.Visible)
-            {
+            if (!_mascotSimulating && MascotPreview?.IsVisible == true)
                 MascotPreview.TickAnimation(Environment.TickCount64);
-            }
 
             using var proc = Process.GetCurrentProcess();
             double wsMb = proc.WorkingSet64 / (1024.0 * 1024.0);
@@ -961,7 +973,6 @@ namespace Keyviz.Windows
             _configService.Update(c =>
             {
                 c.Appearance.Animation = GetComboTag(KcAnimCombo, "fade");
-                c.Appearance.KeycapEffect = GetComboTag(KcEffectCombo, "none");
             });
             RenderKeycapPreview(animate: true);
         }
@@ -1500,6 +1511,9 @@ namespace Keyviz.Windows
         private void MascotSimBtn_Click(object sender, RoutedEventArgs e)
         {
             _mascotSimulating = !_mascotSimulating;
+            _previewStep = 0;
+            _mascotTimer.IsEnabled = _mascotSimulating;
+            if (_mascotSimulating) StepMascotPreview();
             MascotSimBtn.Content = _mascotSimulating ? "停止模拟" : "模拟敲击";
             if (!_mascotSimulating && MascotPreview != null)
             {

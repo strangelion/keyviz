@@ -25,7 +25,7 @@ namespace Keyviz.Services
             "Left", "Right", "Middle", "Back", "Forward", "Drag", "ScrollUp", "ScrollDown"
         };
 
-        private readonly AppConfig _config;
+        private AppConfig _config;
         private readonly List<string> _pressedKeysOrder = new List<string>();
         private readonly HashSet<string> _pressedKeysSet = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<MouseButtonKind> _pressedMouseButtons = new HashSet<MouseButtonKind>();
@@ -162,7 +162,7 @@ namespace Keyviz.Services
                 return;
             }
 
-            if (!isGamepad && ShouldIgnoreKey(_pressedKeysOrder))
+            if (!isGamepad && ShouldIgnoreKey(keyName))
             {
                 StateChanged?.Invoke();
                 return;
@@ -223,23 +223,20 @@ namespace Keyviz.Services
                     _dragging = true;
                     string btnName = _activeDragButton.Value.ToString();
 
-                    if (_groups.Count > 0)
+                    if (_config.General.ShowKeycapStream && !ShouldIgnoreKey("Drag") && !_pressedKeysSet.Contains("Drag"))
                     {
-                        var last = _groups[^1];
-                        int idx = last.Keys.FindIndex(k => k.Name == btnName);
-                        bool hasOtherKeys = last.Keys.Any(k => k.Name != btnName);
-                        bool dragAllowed = !string.Equals(_config.General.Filter, "custom", StringComparison.OrdinalIgnoreCase)
-                                           || _config.General.AllowedKeys.Contains("Drag");
-
-                        if (idx >= 0 && !last.Keys.Any(k => k.Name == "Drag") && (hasOtherKeys || dragAllowed))
+                        var group = _groups.LastOrDefault();
+                        int idx = group?.Keys.FindIndex(k => k.Name == btnName) ?? -1;
+                        if (idx >= 0 && !group!.Keys.Any(k => k.Name == "Drag"))
                         {
-                            _pressedKeysSet.Remove(btnName);
-                            _pressedKeysOrder.Remove(btnName);
                             _pressedKeysSet.Add("Drag");
                             _pressedKeysOrder.Add("Drag");
-
-                            last.Keys[idx] = new KeyEventItem("Drag", nowMs);
+                            group.Keys[idx] = new KeyEventItem("Drag", nowMs);
                             StateChanged?.Invoke();
+                        }
+                        else
+                        {
+                            OnKeyPress("Drag", nowMs);
                         }
                     }
                 }
@@ -253,11 +250,13 @@ namespace Keyviz.Services
             if (button == MouseButtonKind.Other) return;
             SetInputMode(ActiveInputMode.Keyboard);
             _pressedMouseButtons.Add(button);
-            _dragStartX = _mouseX;
-            _dragStartY = _mouseY;
-            _hasDragStart = true;
-            _dragging = false;
-            _activeDragButton = button;
+            if (!_dragging)
+            {
+                _dragStartX = _mouseX;
+                _dragStartY = _mouseY;
+                _hasDragStart = true;
+                _activeDragButton = button;
+            }
 
             if (_config.General.ShowMouseEvents)
             {
@@ -274,23 +273,17 @@ namespace Keyviz.Services
             if (button == MouseButtonKind.Other) return;
             _pressedMouseButtons.Remove(button);
 
-            bool wasDragging = _dragging && _pressedKeysSet.Contains("Drag");
-            _dragging = false;
-            _hasDragStart = false;
-            _activeDragButton = null;
-
-            if (_config.General.ShowMouseEvents)
+            if (_activeDragButton == button)
             {
+                _dragging = false;
+                _hasDragStart = false;
+                _activeDragButton = null;
+                OnKeyRelease("Drag", nowMs);
+            }
+            if (_pressedKeysSet.Contains(button.ToString()))
                 OnKeyRelease(button.ToString(), nowMs);
-                if (wasDragging || _pressedKeysSet.Contains("Drag"))
-                {
-                    OnKeyRelease("Drag", nowMs);
-                }
-            }
             else
-            {
                 StateChanged?.Invoke();
-            }
         }
 
         public void OnMouseWheel(int deltaY, long nowMs)
@@ -347,6 +340,8 @@ namespace Keyviz.Services
                 OnKeyRelease(k, nowMs);
             }
             _pressedMouseButtons.Clear();
+            _dragging = _hasDragStart = false;
+            _activeDragButton = null;
             _wheelDirection = 0;
             StateChanged?.Invoke();
         }
@@ -397,19 +392,30 @@ namespace Keyviz.Services
             return changed;
         }
 
-        private bool ShouldIgnoreKey(List<string> pressedKeysOrder)
+        private bool ShouldIgnoreKey(string keyName)
         {
-            if (pressedKeysOrder.Count == 0) return true;
-            string starter = pressedKeysOrder[0];
-
             return _config.General.Filter.ToLowerInvariant() switch
             {
-                "none" => false,
-                "modifiers" => !KeyMaps.IsModifier(starter),
-                "gaming" => !GamingAllowedKeys.Contains(starter),
-                "custom" => !_config.General.AllowedKeys.Contains(starter),
+                "modifiers" => !_pressedKeysOrder.Any(KeyMaps.IsModifier),
+                "gaming" => !GamingAllowedKeys.Contains(keyName),
+                "custom" => !_config.General.AllowedKeys.Contains(keyName),
                 _ => false
             };
+        }
+
+        public void RefreshStreamFilter(AppConfig config)
+        {
+            _config = config;
+            string filter = _config.General.Filter.ToLowerInvariant();
+            foreach (var group in _groups)
+            {
+                group.Keys.RemoveAll(item => item.GamepadButton.HasValue
+                    ? !_config.Gamepad.Enabled || !_config.Gamepad.ShowInKeycapStream
+                    : !_config.General.ShowKeycapStream ||
+                      (!_config.General.ShowMouseEvents && KeyMaps.IsMouseKey(item.Name)) ||
+                      (filter is "custom" or "gaming" && ShouldIgnoreKey(item.Name)));
+            }
+            _groups.RemoveAll(group => group.Keys.Count == 0);
         }
 
         private void AddKeyToStream(string keyName, long nowMs, GamepadButton? gamepadButton)
@@ -437,7 +443,7 @@ namespace Keyviz.Services
             else
             {
                 var item = new KeyEventItem(keyName, nowMs, gamepadButton);
-                if (_pressedKeysOrder.Count == 1 || lastIdx < 0)
+                if (lastIdx < 0 || !_groups[lastIdx].Keys.Any(k => _pressedKeysSet.Contains(k.Name)))
                 {
                     if (showHistory)
                     {

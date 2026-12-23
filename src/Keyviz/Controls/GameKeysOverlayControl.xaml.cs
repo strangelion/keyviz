@@ -84,6 +84,7 @@ namespace Keyviz.Controls
             bool isGlass = string.Equals(settings.Theme, "glass", StringComparison.OrdinalIgnoreCase);
             var accent = UiHelpers.ParseColor(settings.AccentColor, Color.FromRgb(0x3A, 0x86, 0xFF));
 
+            PressLights.Configure(settings.Effects, accent);
             if (isGlass)
             {
                 OuterFrame.Background = GlassBrushes.CreateGlassPanelBackground(isLight: false);
@@ -204,6 +205,7 @@ namespace Keyviz.Controls
         private void RebuildKeyboardBlocks(GameKeysFullLayout layout)
         {
             KeyboardBlocksHost.Children.Clear();
+            PressLights.Clear();
             _keyBorders.Clear();
             _keyBounds.Clear();
 
@@ -278,6 +280,7 @@ namespace Keyviz.Controls
             {
                 bool active = Has(kv.Key);
                 SetBorderVisual(kv.Value, active);
+                PressLights.Update(kv.Value, active);
             }
 
             if (MouseColumn.Visibility != Visibility.Visible) return;
@@ -295,6 +298,11 @@ namespace Keyviz.Controls
                 }
             }
 
+            PressLights.Update(MouseLmb, _showLmb && lmb);
+            PressLights.Update(MouseRmb, _showRmb && rmb);
+            PressLights.Update(MouseWheelShape, _showScr && (mmb || wheelDir != 0));
+            PressLights.Update(MouseForward, _showMb5 && fwd);
+            PressLights.Update(MouseBack, _showMb4 && back);
             if (_showLmb)
             {
                 MouseLmb.Fill = lmb ? _activeBg : _mouseZoneIdle;

@@ -570,65 +570,70 @@ namespace Keyviz.Services
 <svg id=""scene"" viewBox=""0 0 280 212"" xmlns=""http://www.w3.org/2000/svg"">
   <defs><clipPath id=""boxClip""><rect x=""0"" y=""0"" width=""280"" height=""212"" rx=""12""/></clipPath></defs>
   <g clip-path=""url(#boxClip)"">
-    <path id=""catBody"" d=""M 60,126 C 64,66 102,42 126,18 C 131,12 139,14 142,20 L 154,36 C 176,34 198,42 216,54 L 236,42 C 242,38 247,43 245,50 L 234,82 C 240,104 238,132 232,148 Z"" fill=""#fff"" stroke=""#18181b"" stroke-width=""3.6"" stroke-linejoin=""round""/>
-    <g id=""shibaMarks"" style=""display:none"">
-      <path d=""M 96,76 C 110,58 178,66 196,94 C 204,110 198,134 176,138 L 96,126 Z"" fill=""#fff7ec""/>
-      <ellipse cx=""120"" cy=""59"" rx=""6.5"" ry=""3.5"" fill=""#fff7ec""/>
-      <ellipse cx=""172"" cy=""67"" rx=""6.5"" ry=""3.5"" fill=""#fff7ec""/>
-    </g>
-    <path id=""earLI"" d=""M 124,39 L 132,26 L 142,38 Z"" fill=""#ffb3c6"" opacity="".85""/>
-    <path id=""earRI"" d=""M 222,60 L 235,51 L 230,68 Z"" fill=""#ffb3c6"" opacity="".85""/>
-    <g id=""cyberHeadset"" style=""display:none"">
-      <path d=""M 88,68 C 102,22 206,28 228,84"" stroke=""#1e293b"" stroke-width=""7.5"" fill=""none"" stroke-linecap=""round""/>
-      <path id=""hsGlow"" d=""M 106,46 C 132,26 188,32 214,62"" stroke=""#3a86ff"" stroke-width=""2.2"" fill=""none"" stroke-linecap=""round""/>
-      <rect x=""76"" y=""66"" width=""18"" height=""32"" rx=""7"" fill=""#1e293b"" stroke=""#3a86ff"" stroke-width=""2""/>
-      <rect x=""216"" y=""82"" width=""18"" height=""32"" rx=""7"" fill=""#1e293b"" stroke=""#3a86ff"" stroke-width=""2""/>
-    </g>
-    <ellipse cx=""109"" cy=""91"" rx=""9.5"" ry=""4.7"" fill=""rgba(255,122,162,.35)""/>
-    <ellipse cx=""177"" cy=""101"" rx=""9.5"" ry=""4.7"" fill=""rgba(255,122,162,.35)""/>
-    <g id=""eyesOpen"">
-      <ellipse cx=""119"" cy=""76"" rx=""5.2"" ry=""5.7"" fill=""#18181b""/>
-      <ellipse cx=""171"" cy=""84"" rx=""5.2"" ry=""5.7"" fill=""#18181b""/>
-    </g>
-    <g id=""eyesBlink"" style=""display:none"">
-      <path d=""M 111,76 Q 119,82 127,77"" stroke=""#18181b"" stroke-width=""3"" fill=""none"" stroke-linecap=""round""/>
-      <path d=""M 163,84 Q 171,90 179,85"" stroke=""#18181b"" stroke-width=""3"" fill=""none"" stroke-linecap=""round""/>
-    </g>
-    <g id=""eyesHappy"" style=""display:none"">
-      <path d=""M 111,79 Q 120,67 127,80"" stroke=""#18181b"" stroke-width=""3.2"" fill=""none"" stroke-linecap=""round""/>
-      <path d=""M 163,87 Q 172,75 179,88"" stroke=""#18181b"" stroke-width=""3.2"" fill=""none"" stroke-linecap=""round""/>
-    </g>
-    <path d=""M 131,80 Q 135,91 143,82 Q 149,94 156,84"" stroke=""#18181b"" stroke-width=""3.2"" fill=""none"" stroke-linecap=""round""/>
-    <path id=""desk"" d=""M -6,118 L 288,156 L 288,218 L -6,218 Z"" fill=""#fff"" stroke=""#18181b"" stroke-width=""3.6"" stroke-linejoin=""round""/>
-    <line id=""deskRgb"" x1=""-4"" y1=""118.5"" x2=""286"" y2=""156.5"" stroke=""#3a86ff"" stroke-width=""3"" style=""display:none""/>
-    <g id=""kbProps"">
-      <path id=""mousePad"" d=""M 8,128 L 106,141 L 96,194 L -2,180 Z"" fill=""#c9cfd8"" stroke=""#94a3b8"" stroke-width=""2"" stroke-linejoin=""round""/>
-      <g id=""miniMouse"" transform=""translate(38,148) rotate(8)"">
-        <path d=""M 0,10 C 0,2 6,0 13,0 C 20,0 26,2 26,10 L 26,22 C 26,28 20,32 13,32 C 6,32 0,28 0,22 Z"" fill=""#fff"" stroke=""#18181b"" stroke-width=""2.4""/>
-        <path id=""mL"" d=""M 1.5,10 C 1.5,3 6,1.5 12.5,1.5 L 12.5,13 L 1.5,13 Z"" fill=""#e9edf3""/>
-        <path id=""mR"" d=""M 13.5,1.5 C 20,1.5 24.5,3 24.5,10 L 24.5,13 L 13.5,13 Z"" fill=""#e9edf3""/>
-        <line x1=""13"" y1=""1.5"" x2=""13"" y2=""13"" stroke=""#18181b"" stroke-width=""1.5""/>
-        <line x1=""1.5"" y1=""13"" x2=""24.5"" y2=""13"" stroke=""#18181b"" stroke-width=""1.5""/>
+    <g id=""CharacterGroup"">
+      <path fill=""#FFBC86"" stroke=""#392E40"" stroke-width=""3"" d=""M 197,114 C 250,133 260,96 245,84 C 237,78 237,70 244,66 C 263,56 285,101 254,125 L 202,132 Z""/>
+      <path fill=""none"" stroke=""#FFF0D7"" stroke-width=""7"" d=""M 241,80 Q 244,74 258,72""/>
+      <path id=""CatBodyPath"" fill=""var(--fur)"" stroke=""var(--stroke)"" stroke-width=""3.6"" d=""M 66,123 Q 45,94 68,58 L 74,19 Q 76,6 87,13 L 117,30 Q 139,24 163,30 L 194,12 Q 205,6 207,21 L 212,58 Q 236,94 214,123 Z""/>
+      <path id=""LeftEarInner"" fill=""var(--inner)"" d=""M 82,47 L 84,23 Q 84,20 88,23 L 105,34 Z""/>
+      <path id=""RightEarInner"" fill=""var(--inner)"" d=""M 175,34 L 192,23 Q 196,20 196,24 L 198,47 Z""/>
+      <path fill=""#FFAF77"" opacity="".82"" d=""M 119,30 Q 127,59 132,29 M 134,28 Q 141,68 148,28 M 151,29 Q 155,58 163,31""/>
+      <path fill=""#AB8193"" opacity="".18"" d=""M 64,72 Q 68,113 104,114 L 178,114 Q 215,110 216,72 Q 233,102 210,122 L 70,122 Q 48,98 64,72""/>
+      <g id=""ShibaMarksGroup"">
+        <path fill=""#FFF0D8"" d=""M 66,86 Q 96,108 120,86 Q 140,69 160,86 Q 184,108 214,86 Q 223,111 208,120 H 72 Q 58,108 66,86""/>
+        <path fill=""none"" stroke=""#FFF0D8"" stroke-width=""6"" stroke-linecap=""round"" d=""M 96,58 L 108,54 M 172,54 L 184,58""/>
       </g>
-      <g transform=""translate(126,135) matrix(0.985,0.130,-0.26,0.96,0,0)"">
-        <rect width=""148"" height=""56"" rx=""6"" fill=""#f8fafc"" stroke=""#18181b"" stroke-width=""2.5""/>
-        <rect id=""z0"" x=""5"" y=""5"" width=""26"" height=""46"" rx=""3"" fill=""#e9edf3""/>
-        <rect id=""z1"" x=""33"" y=""5"" width=""26"" height=""46"" rx=""3"" fill=""#e9edf3""/>
-        <rect id=""z2"" x=""61"" y=""5"" width=""26"" height=""46"" rx=""3"" fill=""#e9edf3""/>
-        <rect id=""z3"" x=""89"" y=""5"" width=""26"" height=""46"" rx=""3"" fill=""#e9edf3""/>
-        <rect id=""z4"" x=""117"" y=""5"" width=""26"" height=""46"" rx=""3"" fill=""#e9edf3""/>
-        <line x1=""5"" y1=""16"" x2=""143"" y2=""16"" stroke=""#18181b"" stroke-width=""1.3""/>
-        <line x1=""5"" y1=""27"" x2=""143"" y2=""27"" stroke=""#18181b"" stroke-width=""1.3""/>
-        <line x1=""5"" y1=""38"" x2=""143"" y2=""38"" stroke=""#18181b"" stroke-width=""1.3""/>
-        <line x1=""18"" y1=""5"" x2=""18"" y2=""38"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""31"" y1=""5"" x2=""31"" y2=""51"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""45"" y1=""5"" x2=""45"" y2=""38"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""59"" y1=""5"" x2=""59"" y2=""38"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""73"" y1=""5"" x2=""73"" y2=""38"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""87"" y1=""5"" x2=""87"" y2=""38"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""101"" y1=""5"" x2=""101"" y2=""38"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""115"" y1=""5"" x2=""115"" y2=""51"" stroke=""#18181b"" stroke-width=""1.1""/>
-        <line x1=""129"" y1=""5"" x2=""129"" y2=""51"" stroke=""#18181b"" stroke-width=""1.1""/>
+      <g id=""CyberHeadsetGroup"">
+        <path fill=""none"" stroke=""#10162C"" stroke-width=""12"" d=""M 58,83 C 54,-12 226,-12 222,83""/>
+        <path id=""HeadsetGlowArc"" fill=""none"" stroke=""var(--accent)"" stroke-width=""3"" d=""M 58,83 C 54,-12 226,-12 222,83""/>
+        <path fill=""none"" stroke=""#7084A7"" stroke-width=""19"" stroke-linecap=""round"" d=""M 54,67 V 88 M 226,67 V 88""/>
+      </g>
+      <path fill=""none"" stroke=""#FF91A7"" stroke-width=""9"" stroke-linecap=""round"" opacity="".75"" d=""M 85,90 L 96,90 M 184,90 L 195,90""/>
+      <path fill=""none"" stroke=""#493B50"" stroke-width=""2.4"" d=""M 76,82 L 50,77 M 75,91 L 49,94 M 204,82 L 230,77 M 205,91 L 231,94""/>
+      <g id=""EyesOpenGroup"">
+        <ellipse id=""LeftEyeOpen"" fill=""var(--ink)"" cx=""103.5"" cy=""75"" rx=""7.5"" ry=""9""/>
+        <ellipse id=""RightEyeOpen"" fill=""var(--ink)"" cx=""176.5"" cy=""75"" rx=""7.5"" ry=""9""/>
+        <path fill=""none"" stroke=""White"" stroke-width=""5"" stroke-linecap=""round"" d=""M 100,71 h 1 M 173,71 h 1""/>
+        <path fill=""none"" stroke=""#FFCEAC"" stroke-width=""2.5"" d=""M 106,79 h 1 M 179,79 h 1""/>
+      </g>
+      <g id=""EyesBlinkGroup"">
+        <path id=""LeftEyeBlink"" fill=""none"" stroke=""var(--ink)"" stroke-width=""3"" d=""M 96,77 Q 103,82 111,77""/>
+        <path id=""RightEyeBlink"" fill=""none"" stroke=""var(--ink)"" stroke-width=""3"" d=""M 169,77 Q 177,82 184,77""/>
+      </g>
+      <g id=""EyesHappyGroup"">
+        <path id=""LeftEyeHappy"" fill=""none"" stroke=""var(--ink)"" stroke-width=""4"" stroke-linecap=""round"" d=""M 95,78 Q 103,63 112,78""/>
+        <path id=""RightEyeHappy"" fill=""none"" stroke=""var(--ink)"" stroke-width=""4"" stroke-linecap=""round"" d=""M 168,78 Q 177,63 185,78""/>
+      </g>
+      <path fill=""#DD798A"" d=""M 135,80 Q 140,78 145,80 Q 140,90 135,80""/>
+      <path id=""MouthPath"" fill=""none"" stroke=""var(--ink)"" stroke-width=""2.8"" stroke-linecap=""round"" d=""M 128,87 Q 132,95 140,86 Q 148,95 152,87""/>
+    </g>
+    <path id=""DeskSurface"" fill=""var(--desk)"" stroke=""var(--stroke)"" stroke-width=""3"" d=""M 20,109 H 260 Q 270,109 271,120 L 277,191 Q 279,206 265,206 H 15 Q 1,206 3,191 L 9,120 Q 10,109 20,109 Z""/>
+    <path id=""DeskRgbLine"" fill=""none"" stroke=""var(--accent)"" stroke-width=""3"" d=""M 14,202 H 266""/>
+    <g id=""KeyboardMouseProps"">
+      <path id=""MousePadShape"" fill=""var(--pad)"" d=""M 23,125 H 55 Q 65,125 65,135 V 181 Q 65,193 53,193 H 21 Q 11,193 12,181 L 15,136 Q 16,125 23,125 Z""/>
+      <g id=""MiniMouseGroup"">
+        <path fill=""#515975"" stroke=""#302D40"" stroke-width=""2.2"" d=""M 24,157 C 24,137 52,137 52,157 V 165 C 52,186 24,186 24,165 Z""/>
+        <path id=""MiniMouseLmb"" fill=""none"" d=""M 50,162 Q 50,175 39,175 V 162 Z""/>
+        <path id=""MiniMouseRmb"" fill=""none"" d=""M 37,175 Q 26,175 26,162 H 37 Z""/>
+        <path id=""wheel"" fill=""none"" stroke=""#394564"" stroke-width=""3"" d=""M 38,164 V 171""/>
+      </g>
+      <path fill=""#39394F"" stroke=""#272536"" stroke-width=""2"" d=""M 78,116 H 257 Q 267,116 267,126 V 189 Q 267,200 257,200 H 78 Q 68,200 68,189 V 126 Q 68,116 78,116 Z""/>
+      <g id=""KeyDeck""/>
+    </g>
+    <g id=""MouseArmGroup"">
+      <line id=""mouseOutline"" x1=""70"" y1=""107"" x2=""38"" y2=""146"" stroke=""var(--stroke)"" stroke-width=""30"" stroke-linecap=""round""/>
+      <line id=""mouseFur"" x1=""70"" y1=""107"" x2=""38"" y2=""146"" stroke=""var(--fur)"" stroke-width=""24"" stroke-linecap=""round""/>
+      <g id=""mouseGrip"" fill=""var(--fur)"" stroke=""var(--stroke)"" stroke-width=""2.6"" stroke-linecap=""round"">
+        <path d=""M 26,140 C 16,159 59,159 50,140""/>
+        <path id=""rightToe"" d=""M 24,146 C 22,161 37,164 38,150""/>
+        <path id=""leftToe"" d=""M 38,150 C 39,164 54,161 52,146""/>
+      </g>
+    </g>
+    <g id=""KeyboardArm"">
+      <line id=""ArmOutline"" fill=""none"" stroke=""var(--stroke)"" stroke-width=""26"" stroke-linecap=""round"" x1=""207"" y1=""106"" x2=""211"" y2=""107""/>
+      <line id=""ArmFur"" fill=""none"" stroke=""var(--fur)"" stroke-width=""20"" stroke-linecap=""round"" x1=""207"" y1=""106"" x2=""211"" y2=""107""/>
+      <g id=""paw"">
+        <path id=""PawFill"" fill=""var(--fur)"" stroke=""var(--stroke)"" stroke-width=""2.7"" stroke-linecap=""round"" d=""M -13,-4 C -17,15 16,15 13,-4 Q 12,-13 2,-12""/>
+        <path fill=""none"" stroke=""#C38791"" stroke-width=""2.2"" stroke-linecap=""round"" d=""M -5,8 L -5,4 M 4,8 L 4,4""/>
       </g>
     </g>
     <g id=""gpProps"" style=""display:none"">
@@ -636,97 +641,138 @@ namespace Keyviz.Services
       <circle id=""gpL"" cx=""113"" cy=""144"" r=""9"" fill=""#334155""/>
       <circle id=""gpR"" cx=""167"" cy=""144"" r=""9"" fill=""#334155""/>
     </g>
-    <g id=""mouseArm"">
-      <path class=""fur"" d=""M 92,76 C 68,86 48,120 42,150 C 40,162 50,170 62,168 C 72,166 78,156 80,144 C 84,122 92,102 104,92"" fill=""#fff"" stroke=""#18181b"" stroke-width=""3.6"" stroke-linecap=""round"" stroke-linejoin=""round""/>
-      <path d=""M 48,156 Q 58,152 68,156"" stroke=""#18181b"" stroke-width=""2"" fill=""none"" stroke-linecap=""round""/>
-    </g>
-    <g id=""pawRIdle"" transform=""translate(190,92)"">
-      <path class=""fur"" d=""M 2,48 C 0,24 10,2 28,2 C 44,2 50,18 44,48 C 36,56 12,56 2,48 Z"" fill=""#fff"" stroke=""#18181b"" stroke-width=""3.6"" stroke-linejoin=""round""/>
-      <ellipse cx=""15"" cy=""20"" rx=""3.2"" ry=""3.8"" fill=""#ff9cb4""/>
-      <ellipse cx=""25"" cy=""16"" rx=""3.2"" ry=""3.8"" fill=""#ff9cb4""/>
-      <ellipse cx=""35"" cy=""19"" rx=""3"" ry=""3.5"" fill=""#ff9cb4""/>
-      <ellipse cx=""23.5"" cy=""33.5"" rx=""8.5"" ry=""6.5"" fill=""#ff9cb4""/>
-    </g>
-    <g id=""pawRDown"" transform=""translate(170,124)"" style=""display:none"">
-      <path class=""fur"" d=""M 4,4 C 0,22 6,38 22,38 C 38,38 46,24 42,6 Z"" fill=""#fff"" stroke=""#18181b"" stroke-width=""3.6"" stroke-linejoin=""round""/>
-    </g>
   </g>
 </svg>
 <div id=""badge"" class=""badge""></div>
 <script>
 const params = new URLSearchParams(location.search);
 const leftKeys = new Set(['Escape','BackQuote','Tab','CapsLock','ShiftLeft','ControlLeft','MetaLeft','Alt','F1','F2','F3','F4','F5','Num1','Num2','Num3','Num4','Num5','KeyQ','KeyW','KeyE','KeyR','KeyT','KeyA','KeyS','KeyD','KeyF','KeyG','KeyZ','KeyX','KeyC','KeyV','KeyB','Space']);
-let downUntil=0, blinkEnd=0, nextBlink=Date.now()+3500, lastState=null, lastZone=1;
-function applyTheme(t, accent) {
-  const isC = t==='cyber-cat', isS = t==='shiba';
-  const fur = isC?'#282e3e':isS?'#e89f52':'#fff';
-  const st = isC?'#0f172a':isS?'#4a2e1b':'#18181b';
-  const inner = isC?accent:isS?'#ffd9b8':'#ffb3c6';
-  document.getElementById('catBody').setAttribute('fill',fur);
-  document.getElementById('catBody').setAttribute('stroke',st);
-  document.querySelectorAll('.fur').forEach(e=>{e.setAttribute('fill',fur);e.setAttribute('stroke',st);});
-  document.getElementById('earLI').setAttribute('fill',inner);
-  document.getElementById('earRI').setAttribute('fill',inner);
-  document.getElementById('desk').setAttribute('fill',isC?'#161b28':isS?'#f8f1e5':'#fff');
-  document.getElementById('desk').setAttribute('stroke',st);
-  document.getElementById('mousePad').setAttribute('fill',isC?'#252c3f':isS?'#dfd1be':'#c9cfd8');
-  document.getElementById('deskRgb').style.display = isC?'block':'none';
-  document.getElementById('deskRgb').setAttribute('stroke',accent);
-  document.getElementById('cyberHeadset').style.display = isC?'block':'none';
-  document.getElementById('hsGlow').setAttribute('stroke',accent);
-  document.getElementById('shibaMarks').style.display = isS?'block':'none';
-  document.getElementById('badge').style.borderColor = accent;
+const byId = id => document.getElementById(id);
+const show = (id, yes) => byId(id).style.display = yes ? 'block' : 'none';
+const translate = (id,x,y) => byId(id).setAttribute('transform','translate('+x+','+y+')');
+const tiles = new Map();
+for (const key of __LAYOUT__) {
+  const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+  const text = document.createElementNS('http://www.w3.org/2000/svg','text');
+  for (const [prop,value] of Object.entries({x:key.x,y:key.y,width:key.width,height:13,rx:3}))
+    rect.setAttribute(prop,value);
+  text.setAttribute('x', key.x+key.width/2);
+  text.setAttribute('y', key.y+10);
+  text.setAttribute('text-anchor','middle');
+  text.style.font = 'bold '+(key.width < 20 && key.label.length > 1 ? 7 : 10)+'px Segoe UI, sans-serif';
+  text.setAttribute('transform','rotate(180 '+(key.x+key.width/2)+' '+(key.y+6.5)+')');
+  text.textContent = key.label;
+  byId('KeyDeck').append(rect,text);
+  tiles.set(key.id,{rect,text,key});
+}
+let x=211, y=107, tx=x, ty=y, mx=0, my=0, mouseX=0, mouseY=0;
+let lastTime=performance.now(), held=new Set(), downUntil=0, mouseDown=false, gamepad=false;
+let leftPress=0, rightPress=0, leftDown=false, rightDown=false, leftUntil=0, rightUntil=0;
+let nextBlink=lastTime+3300, blinkEnd=0;
+function animate(now) {
+  requestAnimationFrame(animate);
+  const down = held.size > 0 || now < downUntil;
+  const blend = 1-Math.exp(-Math.min(64,now-lastTime)/(down?32:62));
+  lastTime = now;
+  if (now >= nextBlink) { blinkEnd=now+130; nextBlink=now+3300+Math.random()*1800; }
+  const happy = !gamepad && (down || mouseDown);
+  show('EyesHappyGroup',happy);
+  show('EyesBlinkGroup',!happy && now < blinkEnd);
+  show('EyesOpenGroup',!happy && now >= blinkEnd);
+  if (gamepad) { translate('CharacterGroup',0,0); return; }
+  x += ((down ? tx : 211)-x)*blend;
+  y += ((down ? ty : 107)-y)*blend;
+  mx += (mouseX-mx)*blend;
+  my += (mouseY-my)*blend;
+  for (const arm of [byId('ArmOutline'),byId('ArmFur')]) {
+    arm.setAttribute('x1',Math.min(207,Math.max(136,x+28)));
+    arm.setAttribute('x2',x);
+    arm.setAttribute('y2',y);
+  }
+  translate('paw',x,y);
+  translate('CharacterGroup',(x-211)*.034,(y-107)*.058);
+  const angle = Math.atan2(32-mx,39+my)*120/Math.PI;
+  const grip = 'translate('+mx+','+my+') rotate('+angle+' 38 149)';
+  byId('MiniMouseGroup').setAttribute('transform',grip);
+  byId('mouseGrip').setAttribute('transform',grip);
+  for (const arm of [byId('mouseOutline'), byId('mouseFur')]) {
+    arm.setAttribute('x2',38+mx);
+    arm.setAttribute('y2',146+my);
+  }
+  leftPress += ((leftDown || now < leftUntil ? 4 : 0)-leftPress)*blend;
+  rightPress += ((rightDown || now < rightUntil ? 4 : 0)-rightPress)*blend;
+  translate('leftToe',0,leftPress);
+  translate('rightToe',0,rightPress);
 }
 function render(s) {
-  lastState = s;
   const theme = params.get('theme') || s.mascotTheme || 'classic-cat';
   const accent = params.get('accent') || s.mascotAccent || '#3A86FF';
-  applyTheme(theme, accent);
-  const now = Date.now();
-  const isGp = s.mascotGamepadPose && s.inputMode==='gamepad' && s.gamepadConnected;
-  const keys = (s.pressedKeys||[]).filter(k=>!['Left','Right','Middle','Back','Forward','Drag','ScrollUp','ScrollDown'].includes(k) && !k.startsWith('Gamepad_'));
-  let kHit=false; const lit=[false,false,false,false,false];
-  keys.forEach(k=>{ kHit=true; if(leftKeys.has(k)){ lastZone=k.match(/1|Q|A|Z|Tab|Shift|Control|Escape/)?0:k.match(/2|3|W|E|S|D|X|C/)?1:2; } else { lastZone=k.match(/6|7|8|Y|U|I|H|J|K|N|M/)?3:4; } lit[lastZone]=true; });
-  if(kHit) downUntil=now+95;
-  const pawDown = !isGp && now<downUntil;
+  const cyber = theme==='cyber-cat', shiba = theme==='shiba';
+  const style = byId('scene').style;
+  style.setProperty('--accent',accent);
+  style.setProperty('--fur',cyber?'#282e3e':shiba?'#e89f52':'#fff6e7');
+  style.setProperty('--stroke',cyber?'#0f172a':shiba?'#4a2e1b':'#362d40');
+  style.setProperty('--ink',cyber?'#f1f5f9':'var(--stroke)');
+  style.setProperty('--inner',cyber?accent:shiba?'#ffd9b8':'#ffb3c6');
+  style.setProperty('--desk',cyber?'#161b28':shiba?'#f8f1e5':'#d8def2');
+  style.setProperty('--pad',cyber?'#252c3f':shiba?'#dfd1be':'#c9cfd8');
+  show('CyberHeadsetGroup',cyber);
+  show('DeskRgbLine',cyber);
+  show('ShibaMarksGroup',shiba);
+  gamepad = s.mascotGamepadPose && s.inputMode==='gamepad' && s.gamepadConnected;
+  const keys = gamepad ? [] : (s.pressedKeys||[]).filter(k=>!['Left','Right','Middle','Back','Forward','Drag','ScrollUp','ScrollDown'].includes(k) && !k.startsWith('Gamepad_'));
   const mBtns = s.pressedMouseButtons||[];
-  const mL = mBtns.includes('Left'), mR = mBtns.includes('Right'), mAny = mBtns.length>0;
-  const mx = s.mascotFollowMouse ? ((s.mouseNormX??0.5)-0.5)*32 : 0;
-  const my = s.mascotFollowMouse ? ((s.mouseNormY??0.5)-0.5)*16 + mx*0.13 : 0;
-  if (s.hasCustomSprites && (s.availableCustomSprites||[]).includes('idle.png')) {
-    document.getElementById('scene').style.display='none';
-    const img = document.getElementById('sprite'); img.style.display='block';
-    const av = new Set(s.availableCustomSprites);
-    const pick = isGp&&av.has('gamepad.png')?'gamepad.png':pawDown&&av.has('left.png')?'left.png':mL&&av.has('mouse_left.png')?'mouse_left.png':mR&&av.has('mouse_right.png')?'mouse_right.png':mAny&&av.has('mouse.png')?'mouse.png':'idle.png';
-    if (!img.src.endsWith('/'+pick)) img.src = '/custom-sprite/'+pick;
-  } else {
-    document.getElementById('sprite').style.display='none';
-    document.getElementById('scene').style.display='block';
-    document.getElementById('kbProps').style.display = isGp?'none':'block';
-    document.getElementById('gpProps').style.display = isGp?'block':'none';
-    document.getElementById('mouseArm').style.display = isGp?'none':'block';
-    const idleZone = theme==='cyber-cat'?'#334155':theme==='shiba'?'#ebdfce':'#e9edf3';
-    for(let i=0;i<5;i++) document.getElementById('z'+i).setAttribute('fill', lit[i]?accent:idleZone);
-    document.getElementById('miniMouse').setAttribute('transform',`translate(${38+mx},${148+my}) rotate(8)`);
-    document.getElementById('mL').setAttribute('fill', mL?accent:idleZone);
-    document.getElementById('mR').setAttribute('fill', mR?accent:idleZone);
-    document.getElementById('mouseArm').setAttribute('transform',`translate(${mx*0.55},${my*0.5+(mAny?3.5:0)})`);
-    document.getElementById('pawRIdle').style.display = (isGp||pawDown)?'none':'block';
-    document.getElementById('pawRDown').style.display = (!isGp&&pawDown)?'block':'none';
-    document.getElementById('pawRDown').setAttribute('transform',`translate(${170+(lastZone-2)*18},${124+(lastZone-2)*2.5})`);
-    const happy = pawDown||mAny, blink = now<blinkEnd;
-    document.getElementById('eyesHappy').style.display = happy?'block':'none';
-    document.getElementById('eyesBlink').style.display = (!happy&&blink)?'block':'none';
-    document.getElementById('eyesOpen').style.display = (!happy&&!blink)?'block':'none';
+  leftDown = mBtns.includes('Left');
+  rightDown = mBtns.includes('Right');
+  if (leftDown) leftUntil = performance.now()+100;
+  if (rightDown) rightUntil = performance.now()+100;
+  mouseDown = mBtns.length > 0 || !!s.wheelDirection;
+  mouseX = s.mascotFollowMouse ? ((s.mouseNormX??.5)-.5)*19 : 0;
+  mouseY = s.mascotFollowMouse ? ((s.mouseNormY??.5)-.5)*14 : 0;
+  const idle = cyber?'#334155':shiba?'#ebdfce':'#e9edf3';
+  const target = keys.find(k=>!held.has(k) && tiles.has(k)) || keys.find(k=>tiles.has(k));
+  if (target) {
+    const {key} = tiles.get(target);
+    tx=key.x+key.width/2;
+    ty=key.y-11;
+  } else if(keys.length) { tx=211; ty=107; }
+  held = new Set(keys);
+  if (keys.length) downUntil=performance.now()+95;
+  for (const [id,{rect,text}] of tiles) {
+    rect.setAttribute('fill',held.has(id)?accent:idle);
+    text.setAttribute('fill',held.has(id)||cyber?'white':'#191950');
   }
-  const badge = document.getElementById('badge');
-  const bParts = isGp ? (s.gamepadButtons||[]).slice(0,3) : keys.map(k=>k.replace(/^Key|^Num/,'')).concat(mBtns.map(b=>b==='Left'?'LMB':b==='Right'?'RMB':b)).slice(0,3);
-  if (s.mascotShowBadge && bParts.length>0) { badge.style.display='block'; badge.textContent = bParts.join(' + '); } else { badge.style.display='none'; }
+  const available = new Set(s.availableCustomSprites||[]);
+  const custom = s.hasCustomSprites && available.has('idle.png');
+  show('sprite',custom);
+  show('scene',!custom);
+  if (custom) {
+    const hands = new Set(keys.map(k=>leftKeys.has(k)));
+    const poses = gamepad ? ['gamepad'] : keys.length ? [hands.size>1?'both':'',leftKeys.has(keys[0])?'left':'right'] :
+      mouseDown ? [mBtns.includes('Left')?'mouse_left':'mouse_right','mouse'] : [];
+    const pick = poses.map(p=>p+'.png').find(p=>available.has(p)) || 'idle.png';
+    if (!byId('sprite').src.endsWith('/'+pick)) byId('sprite').src='/custom-sprite/'+pick;
+  }
+  show('KeyboardMouseProps',!gamepad);
+  show('KeyboardArm',!gamepad);
+  show('MouseArmGroup',!gamepad);
+  show('gpProps',gamepad);
+  byId('wheel').setAttribute('stroke',mBtns.includes('Middle')||s.wheelDirection?accent:'#394564');
+  byId('MiniMouseLmb').setAttribute('fill',mBtns.includes('Left')?accent:idle);
+  byId('MiniMouseRmb').setAttribute('fill',mBtns.includes('Right')?accent:idle);
+  const gp = s.gamepadButtons||[];
+  byId('gpL').setAttribute('fill',gp.some(k=>/^(DPad|L)/.test(k))?accent:idle);
+  byId('gpR').setAttribute('fill',gp.some(k=>/^(South|West|North|East|R)/.test(k))?accent:idle);
+  const parts = gamepad ? gp : keys.map(k=>tiles.get(k)?.key.label||k).concat(mBtns.map(b=>b==='Left'?'LMB':b==='Right'?'RMB':b));
+  show('badge',s.mascotShowBadge && parts.length);
+  byId('badge').style.borderColor=accent;
+  byId('badge').textContent=parts.slice(0,3).join(' + ');
 }
-setInterval(()=>{ const now=Date.now(); if(now>=nextBlink){blinkEnd=now+130; nextBlink=now+3300+Math.random()*1800;} if(lastState) render(lastState); }, 80);
+render({});
+requestAnimationFrame(animate);
 const es = new EventSource('/events');
 es.onmessage = e => { try { render(JSON.parse(e.data)); } catch {} };
-</script></body></html>";
+</script></body></html>".Replace("__LAYOUT__", JsonSerializer.Serialize(MascotKeyboard.Keys, JsonOpts));
 
         private static string BuildKeysHtml() => @"<!DOCTYPE html>
 <html><head><meta charset=""utf-8""><meta name=""color-scheme"" content=""light""><title>Keyviz Game Keys</title>

@@ -65,7 +65,7 @@ namespace Keyviz.Models
         public double CustomY { get; set; } = 0;
         public string Animation { get; set; } = "fade"; // "none" | "fade" | "zoom" | "spring" | "float" | "drop" | "slide" | "pop-tilt" | "typewriter" | "wave"
         public int AnimationDurationMs { get; set; } = 220;
-        public string KeycapEffect { get; set; } = "none"; // "none" | "shimmer" | "ripple" | "double-ripple" | "pulse" | "impact" | "sparks" | "rainbow-rim"
+        public string KeycapEffect { get; set; } = "none"; // Comma-separated effect IDs, including legacy single values.
         public string KeycapStyle { get; set; } = "lowprofile"; // "minimal" | "laptop" | "lowprofile" | "pbt" | "glass" | "neon" | "capsule"
     }
 
@@ -117,6 +117,7 @@ namespace Keyviz.Models
 
     public sealed class GameKeysSettings
     {
+        public string Effects { get; set; } = "none";
         public bool Enabled { get; set; } = true;
         public string Alignment { get; set; } = "bottom-right";
         public int MarginX { get; set; } = 20;
@@ -182,6 +183,7 @@ namespace Keyviz.Models
 
     public sealed class GamepadSettings
     {
+        public string Effects { get; set; } = "none";
         public bool Enabled { get; set; } = true;
         public bool ShowOverlay { get; set; } = true;
         public bool ShowInKeycapStream { get; set; } = false;

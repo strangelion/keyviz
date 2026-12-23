@@ -502,6 +502,7 @@ namespace Keyviz.Windows
 
         public void ApplyConfig()
         {
+            _stateManager.RefreshStreamFilter(_configService.Current);
             ResolveSelectedMonitor();
             if (IsDesktopSuppressed)
             {

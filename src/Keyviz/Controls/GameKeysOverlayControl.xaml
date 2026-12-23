@@ -1,6 +1,7 @@
 <UserControl x:Class="Keyviz.Controls.GameKeysOverlayControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Keyviz.Controls"
              SnapsToDevicePixels="True"
              UseLayoutRounding="True">
     <UserControl.LayoutTransform>
@@ -13,6 +14,7 @@
             BorderThickness="1"
             BorderBrush="#33FFFFFF"
             Background="#D612141A">
+        <Grid>
         <StackPanel>
             <!-- Edit-mode drag handle & close bar -->
             <Border x:Name="EditBar"
@@ -133,5 +135,7 @@
                 </Viewbox>
             </StackPanel>
         </StackPanel>
+        <local:PressLightLayer x:Name="PressLights" IsHitTestVisible="False"/>
+        </Grid>
     </Border>
 </UserControl>

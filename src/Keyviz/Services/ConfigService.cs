@@ -197,7 +197,7 @@ namespace Keyviz.Services
             cfg.General.MaxHistory = Math.Clamp(cfg.General.MaxHistory, 1, 20);
             cfg.General.LingerDurationMs = Math.Clamp(cfg.General.LingerDurationMs, 300, 30000);
             cfg.General.DragThreshold = Math.Clamp(cfg.General.DragThreshold, 10, 500);
-            cfg.General.AllowedKeys ??= new System.Collections.Generic.List<string>();
+            cfg.General.AllowedKeys = KeyboardLayout.NormalizeKeyList(cfg.General.AllowedKeys ?? new());
             cfg.General.GameProcessWhitelist ??= string.Empty;
             cfg.General.ToggleShortcut ??= new System.Collections.Generic.List<string> { "ShiftLeft", "F10" };
             cfg.General.EditPositionShortcut ??= new System.Collections.Generic.List<string> { "ShiftLeft", "F9" };

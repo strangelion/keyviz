@@ -91,7 +91,7 @@ namespace Keyviz.Controls
                     }
                 }
             }
-            if (IsVisible || !LazyInit)
+            if (_isBuilt || IsVisible || !LazyInit)
             {
                 EnsureBuilt();
                 SyncToggleVisuals();
@@ -100,7 +100,7 @@ namespace Keyviz.Controls
         }
 
         public IReadOnlyList<string> GetSelectedKeys() =>
-            _keyButtons.Keys.Where(id => _selectedKeys.Contains(id)).ToList();
+            _isBuilt ? _keyButtons.Keys.Where(id => _selectedKeys.Contains(id)).ToList() : _selectedKeys.ToList();
 
         private void RebuildLayout()
         {
