@@ -73,6 +73,7 @@ namespace Keyviz.Models
         public bool ShowIcon { get; set; } = true;
         public bool ShowSymbol { get; set; } = true;
         public bool ShowPressCount { get; set; } = true;
+        public bool SpaceRippleEnabled { get; set; } = true;
         public int FontSize { get; set; } = 30;
         public string Caps { get; set; } = "capitalize"; // "uppercase" | "capitalize" | "lowercase"
         public string Variant { get; set; } = "text-short"; // "icon" | "text" | "text-short"

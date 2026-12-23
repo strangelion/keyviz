@@ -12,13 +12,13 @@ namespace Keyviz.Controls
     {
         private bool _hasBoundOnce;
         private bool _lastIsPressed;
+        private bool _isSpace;
 
         public bool HasVectorIcon => IconBox.Visibility == Visibility.Visible && IconBox.Child != null;
 
         public KeycapControl()
         {
             InitializeComponent();
-            ShimmerClipHost.SizeChanged += (_, _) => UpdateShimmerClip();
         }
 
         private void ApplyPressOffset(double targetY, bool isPressed)
@@ -46,14 +46,7 @@ namespace Keyviz.Controls
             }
         }
 
-        private void UpdateShimmerClip()
-        {
-            double w = ShimmerClipHost.ActualWidth;
-            double h = ShimmerClipHost.ActualHeight;
-            if (w <= 0 || h <= 0) return;
-            double r = InnerFace.CornerRadius.TopLeft;
-            ShimmerClipHost.Clip = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
-        }
+        internal static bool IsSpace(KeyEventItem item) => !item.IsGamepad && item.Name == "Space";
 
         public void Bind(KeyEventItem item, AppConfig config, bool isPressed, GamepadLayoutKind activeGamepadLayout)
         {
@@ -61,6 +54,14 @@ namespace Keyviz.Controls
             var style = config.Appearance.KeycapStyle?.ToLowerInvariant() ?? "lowprofile";
 
             bool isGamepad = item.IsGamepad && item.GamepadButton.HasValue;
+            bool isSpace = IsSpace(item);
+            if (_isSpace != isSpace)
+            {
+                RippleRing.BeginAnimation(OpacityProperty, null);
+                SpaceWaveEcho.BeginAnimation(OpacityProperty, null);
+                ShimmerSurface.BeginAnimation(OpacityProperty, null);
+                _isSpace = isSpace;
+            }
             Color primaryColor = UiHelpers.ParseColor(kc.Color, Colors.White);
             Color secondaryColor = UiHelpers.ParseColor(kc.SecondaryColor, Color.FromRgb(0xE2, 0xE2, 0xE2));
             Color textColor = UiHelpers.ParseColor(kc.TextColor, Color.FromRgb(0x11, 0x11, 0x11));
@@ -112,7 +113,13 @@ namespace Keyviz.Controls
 
             // Ensure legible foreground in Neon style when textColor would be too dark on obsidian core
             Color effectiveTextColor = textColor;
-            if (style == "neon")
+            if (isSpace)
+            {
+                label = string.Empty;
+                symbol = null;
+                effectiveTextColor = Colors.White;
+            }
+            else if (style == "neon")
             {
                 double txtLum = (0.299 * effectiveTextColor.R + 0.587 * effectiveTextColor.G + 0.114 * effectiveTextColor.B) / 255.0;
                 if (txtLum < 0.35)
@@ -134,7 +141,7 @@ namespace Keyviz.Controls
             LabelText.Visibility = string.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
 
             bool hasLabel = !string.IsNullOrEmpty(label);
-            bool showVector = kc.ShowIcon && !isGamepad && KeycapIcons.HasIcon(item.Name);
+            bool showVector = isSpace || (kc.ShowIcon && !isGamepad && KeycapIcons.HasIcon(item.Name));
             if (showVector)
             {
                 double iconSize = hasLabel ? Math.Max(12, fontSize * 0.78) : Math.Max(14, fontSize * 1.02);
@@ -176,7 +183,9 @@ namespace Keyviz.Controls
             }
 
             // Apply 9-grid TextAlignment
-            var (textH, textV) = UiHelpers.ParseAlignment(kc.TextAlignment);
+            var (textH, textV) = isSpace
+                ? (HorizontalAlignment.Center, VerticalAlignment.Center)
+                : UiHelpers.ParseAlignment(kc.TextAlignment);
             LabelStack.HorizontalAlignment = textH;
             LabelStack.VerticalAlignment = textV;
 
@@ -196,7 +205,7 @@ namespace Keyviz.Controls
             double padX = isGamepad && label.Length <= 2 ? fontSize * 0.45 : fontSize * 0.5;
             double padY = fontSize * 0.22;
             ContentGrid.Margin = new Thickness(padX, padY, padX, padY);
-            ContentGrid.MinWidth = fontSize * 1.45;
+            ContentGrid.MinWidth = fontSize * (isSpace ? 2.1 : 1.45);
             ContentGrid.MinHeight = fontSize * 1.35;
 
             Brush faceBrush = kc.UseGradient
@@ -204,7 +213,7 @@ namespace Keyviz.Controls
                 : new SolidColorBrush(primaryColor);
 
             OuterShell.CornerRadius = new CornerRadius(radius);
-            InnerFace.CornerRadius = new CornerRadius(Math.Max(2, radius - 2));
+            InnerFace.CornerRadius = new CornerRadius(Math.Max(0, radius - 2));
             GlassGrainLayer.CornerRadius = InnerFace.CornerRadius;
             GlassSheen.CornerRadius = InnerFace.CornerRadius;
             RippleRing.CornerRadius = OuterShell.CornerRadius;
@@ -213,8 +222,16 @@ namespace Keyviz.Controls
             GlassGrainLayer.Visibility = Visibility.Collapsed;
             GlassSheen.Visibility = Visibility.Collapsed;
 
-            switch (style)
+            switch (isSpace ? "space" : style)
             {
+                case "space":
+                    var spaceRadius = new CornerRadius(fontSize);
+                    OuterShell.CornerRadius = spaceRadius;
+                    InnerFace.CornerRadius = spaceRadius;
+                    RippleRing.CornerRadius = spaceRadius;
+                    SpaceWaveEcho.CornerRadius = spaceRadius;
+                    goto case "minimal";
+
                 case "minimal":
                     OuterShell.Background = Brushes.Transparent;
                     OuterShell.BorderThickness = new Thickness(0);
@@ -241,7 +258,7 @@ namespace Keyviz.Controls
                     OuterShell.Background = new SolidColorBrush(bevelColor);
                     OuterShell.BorderBrush = new SolidColorBrush(borderColor);
                     OuterShell.BorderThickness = kc.BorderEnabled ? new Thickness(kc.BorderWidth) : new Thickness(0);
-                    OuterShell.Padding = new Thickness(fontSize * 0.14, fontSize * 0.08, fontSize * 0.14, isPressed ? fontSize * 0.10 : fontSize * 0.24);
+                    OuterShell.Padding = new Thickness(fontSize * 0.14, fontSize * 0.08, fontSize * 0.14, fontSize * 0.24);
                     OuterShell.Effect = null;
                     InnerFace.Background = faceBrush;
                     InnerFace.BorderBrush = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255));
@@ -267,7 +284,7 @@ namespace Keyviz.Controls
                         ? new SolidColorBrush(Color.FromArgb(0xDD, 0xFF, 0xFF, 0xFF))
                         : GlassBrushes.CreateGlassRimBrush(isLightGlass);
                     OuterShell.BorderThickness = new Thickness(kc.BorderEnabled ? Math.Max(1.0, kc.BorderWidth * 0.65) : 1.0);
-                    OuterShell.Padding = new Thickness(0, 0, 0, isPressed ? 0.5 : 2.0);
+                    OuterShell.Padding = new Thickness(0, 0, 0, 2.0);
                     OuterShell.Effect = null;
 
                     InnerFace.Background = glassBg;
@@ -318,7 +335,7 @@ namespace Keyviz.Controls
                     OuterShell.Background = new SolidColorBrush(capLip);
                     OuterShell.BorderBrush = GlassBrushes.CreateGlassRimBrush(isLight: false, 0.85);
                     OuterShell.BorderThickness = new Thickness(kc.BorderEnabled ? Math.Max(1.0, kc.BorderWidth * 0.6) : 1.0);
-                    OuterShell.Padding = new Thickness(0, 0, 0, isPressed ? 1 : 2.5);
+                    OuterShell.Padding = new Thickness(0, 0, 0, 2.5);
                     OuterShell.Effect = null;
 
                     InnerFace.Background = faceBrush;
@@ -335,7 +352,7 @@ namespace Keyviz.Controls
                     OuterShell.Background = new SolidColorBrush(UiHelpers.Darken(primaryColor, 0.28));
                     OuterShell.BorderBrush = new SolidColorBrush(borderColor);
                     OuterShell.BorderThickness = kc.BorderEnabled ? new Thickness(kc.BorderWidth) : new Thickness(0);
-                    OuterShell.Padding = new Thickness(0, 0, 0, isPressed ? 1 : Math.Max(3, fontSize * 0.14));
+                    OuterShell.Padding = new Thickness(0, 0, 0, Math.Max(3, fontSize * 0.14));
                     OuterShell.Effect = null;
                     InnerFace.Background = faceBrush;
                     InnerFace.BorderThickness = new Thickness(0);
@@ -345,7 +362,7 @@ namespace Keyviz.Controls
 
             GlassGrainLayer.CornerRadius = InnerFace.CornerRadius;
             GlassSheen.CornerRadius = InnerFace.CornerRadius;
-            UpdateShimmerClip();
+            ShimmerSurface.CornerRadius = InnerFace.CornerRadius;
 
             if (kc.ShowPressCount && item.PressedCount > 1)
             {
@@ -361,35 +378,72 @@ namespace Keyviz.Controls
             _lastIsPressed = isPressed;
         }
 
+        internal void PlayEffect(string effectKind, Color accentColor, int durationMs, bool spaceRippleEnabled)
+        {
+            if (_isSpace)
+            {
+                if (spaceRippleEnabled) PlaySpaceRipple(durationMs);
+                return;
+            }
+
+            switch (effectKind)
+            {
+                case "shimmer":
+                    PlayShimmer(durationMs);
+                    break;
+                case "ripple":
+                    PlayRipple(accentColor, durationMs);
+                    break;
+                case "pulse":
+                    PlayPressPulse(durationMs);
+                    break;
+            }
+        }
+
         public void PlayShimmer(int durationMs)
         {
             var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 160, 260, 620));
-            double travelEnd = Math.Max(110, (ActualWidth > 0 ? ActualWidth : DesiredSize.Width) + 60);
-
-            ShimmerTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-42, travelEnd, dur)
+            ShimmerTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-1.0, 1.0, dur)
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
             });
 
-            var opAnim = new DoubleAnimationUsingKeyFrames { Duration = dur };
+            var opAnim = new DoubleAnimationUsingKeyFrames { Duration = dur, FillBehavior = FillBehavior.Stop };
             opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.0)));
-            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.85, KeyTime.FromPercent(0.25)));
-            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.75, KeyTime.FromPercent(0.72)));
+            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.24)));
+            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.9, KeyTime.FromPercent(0.72)));
             opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
-            ShimmerBand.BeginAnimation(OpacityProperty, opAnim);
+            ShimmerSurface.BeginAnimation(OpacityProperty, opAnim);
         }
 
         public void PlayRipple(Color accentColor, int durationMs)
         {
-            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 120, 240, 520));
-            var ringBrush = new SolidColorBrush(Color.FromArgb(0xE0, accentColor.R, accentColor.G, accentColor.B));
-            if (ringBrush.CanFreeze) ringBrush.Freeze();
-            RippleRing.BorderBrush = ringBrush;
+            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 160, 320, 640));
+            RippleRing.BorderThickness = new Thickness(2.5);
+            RippleRing.BorderBrush = new SolidColorBrush(Color.FromRgb(accentColor.R, accentColor.G, accentColor.B));
+            AnimateRing(RippleRing, RippleScale, 0.98, 1.36, dur);
+        }
 
+        private void PlaySpaceRipple(int durationMs)
+        {
+            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 350, 480, 950));
+            RippleRing.BorderThickness = new Thickness(3);
+            RippleRing.BorderBrush = Brushes.DeepSkyBlue;
+            SpaceWaveEcho.BorderBrush = Brushes.White;
+            AnimateRing(RippleRing, RippleScale, 0.92, 1.55, dur);
+            AnimateRing(SpaceWaveEcho, SpaceWaveEchoScale, 0.78, 1.26, TimeSpan.FromMilliseconds(dur.TotalMilliseconds * 0.75));
+        }
+
+        private static void AnimateRing(Border ring, ScaleTransform scale, double start, double end, TimeSpan duration)
+        {
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            RippleRing.BeginAnimation(OpacityProperty, new DoubleAnimation(0.88, 0.0, dur) { EasingFunction = ease });
-            RippleScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, 1.32, dur) { EasingFunction = ease });
-            RippleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, 1.32, dur) { EasingFunction = ease });
+            ring.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, 0.0, duration)
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+                FillBehavior = FillBehavior.Stop
+            });
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(start, end, duration) { EasingFunction = ease });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(start, end, duration) { EasingFunction = ease });
         }
 
         public void PlayPressPulse(int durationMs)

@@ -194,64 +194,59 @@ namespace Keyviz.Helpers
             }
         }
 
+        internal static Color KeycapAccent(KeycapSettings settings) =>
+            UiHelpers.ParseColor(settings.HighlightModifier ? settings.ModifierColor : null, Color.FromRgb(0x3A, 0x86, 0xFF));
+
         public static Border BuildGroupContainer(
             UIElement content,
             KeycapSettings kc,
             Color accentColor,
             Thickness contentPadding,
             bool rainbowRim = false,
-            bool animateRainbow = true)
+            bool animateRainbow = true,
+            bool transparent = false)
         {
-            var groupBorder = new Border
+            // The backdrop and keycaps are siblings so hiding the plate preserves active key animations.
+            var layers = new Grid();
+            var backdrop = new Border { IsHitTestVisible = false };
+            ApplyGroupBackground(backdrop, kc, accentColor, setPadding: false);
+            if (kc.BackgroundEnabled && rainbowRim)
             {
-                Padding = new Thickness(0)
-            };
-
-            if (!kc.BackgroundEnabled)
-            {
-                groupBorder.Background = Brushes.Transparent;
-                groupBorder.BorderBrush = Brushes.Transparent;
-                groupBorder.BorderThickness = new Thickness(0);
-                groupBorder.Child = content;
-                return groupBorder;
+                backdrop.BorderBrush = CreateAnimatedRainbowRimBrush(animate: animateRainbow);
+                backdrop.BorderThickness = new Thickness(1.6);
             }
 
-            ApplyGroupBackground(groupBorder, kc, accentColor, setPadding: false);
-            if (rainbowRim)
+            if (kc.BackgroundEnabled && IsGlassBackgroundStyle(kc.BackgroundStyle))
             {
-                groupBorder.BorderBrush = CreateAnimatedRainbowRimBrush(animate: animateRainbow);
-                groupBorder.BorderThickness = new Thickness(1.6);
-            }
-
-            var grid = new Grid(); // Intentionally NOT ClipToBounds so CountBadge never gets sliced
-            if (IsGlassBackgroundStyle(kc.BackgroundStyle))
-            {
-                double outerR = groupBorder.CornerRadius.TopLeft;
-                double inset = Math.Max(1.0, groupBorder.BorderThickness.Left);
-                var innerRadius = new CornerRadius(Math.Max(2, outerR - inset));
-                grid.Children.Add(new Border
-                {
-                    Background = FrostedGrain,
-                    CornerRadius = innerRadius,
-                    IsHitTestVisible = false
-                });
-                grid.Children.Add(new Border
+                double outerRadius = backdrop.CornerRadius.TopLeft;
+                double inset = Math.Max(1.0, backdrop.BorderThickness.Left);
+                var innerRadius = new CornerRadius(Math.Max(0, outerRadius - inset));
+                var glassLayers = new Grid();
+                glassLayers.Children.Add(new Border { Background = FrostedGrain, CornerRadius = innerRadius });
+                glassLayers.Children.Add(new Border
                 {
                     Background = CreateTopSheenBrush(IsLightBackgroundStyle(kc.BackgroundStyle)),
-                    CornerRadius = innerRadius,
-                    IsHitTestVisible = false
+                    CornerRadius = innerRadius
                 });
+                backdrop.Child = glassLayers;
             }
 
-            grid.Children.Add(new Border
+            layers.Children.Add(backdrop);
+            layers.Children.Add(new Border
             {
-                Padding = contentPadding,
-                Background = Brushes.Transparent,
+                Padding = kc.BackgroundEnabled ? contentPadding : new Thickness(0),
+                Margin = backdrop.BorderThickness,
                 Child = content
             });
+            var group = new Border { Child = layers };
+            SetGroupTransparency(group, transparent);
+            return group;
+        }
 
-            groupBorder.Child = grid;
-            return groupBorder;
+        internal static void SetGroupTransparency(Border group, bool transparent)
+        {
+            var layers = (Grid)group.Child;
+            layers.Children[0].Visibility = transparent ? Visibility.Hidden : Visibility.Visible;
         }
 
         private static DrawingBrush BuildFrostedGrain()

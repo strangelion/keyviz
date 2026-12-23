@@ -89,6 +89,10 @@ namespace Keyviz.Windows
             _statusProvider = statusProvider;
             _restartAsAdmin = restartAsAdmin;
 
+            string version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty;
+            SidebarVersion.Text = $"v{version} · Native";
+            AboutVersion.Text = $"v{version} · C# / .NET 8 WPF";
+
             SourceInitialized += (_, _) =>
             {
                 try
@@ -317,6 +321,7 @@ namespace Keyviz.Windows
 
             // Keycap
             SelectComboTag(KcStyleCombo, cfg.Appearance.KeycapStyle);
+            SpaceRippleCheck.IsChecked = cfg.Keycap.SpaceRippleEnabled;
             KcTextAlignGrid.SelectedAlignment = cfg.Keycap.TextAlignment;
             KcFontSizeSlider.Value = cfg.Keycap.FontSize;
             KcFontSizeVal.Text = $"{cfg.Keycap.FontSize}px";
@@ -351,7 +356,6 @@ namespace Keyviz.Windows
             UpdateModifierRowVisibility(cfg.Keycap.HighlightModifier);
             UpdateAllColorChips();
             RenderKeycapPreview();
-            PlayAnimPreview(animate: false);
 
             // Mouse
             MouseShowClicksCheck.IsChecked = cfg.Mouse.ShowClicks;
@@ -506,45 +510,57 @@ namespace Keyviz.Windows
             chip.Background = UiHelpers.ParseBrush(hex, Colors.Transparent);
         }
 
-        private void RenderKeycapPreview()
+        private void RenderKeycapPreview(bool animate = false)
         {
-            if (KeycapPreviewHost == null || KeycapPreviewGroup == null) return;
+            if (KeycapPreviewHost == null) return;
             var cfg = _configService.Current;
+            string animation = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
+            string effect = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
+            int duration = cfg.Appearance.AnimationDurationMs;
+            var accent = GlassBrushes.KeycapAccent(cfg.Keycap);
+            long now = Environment.TickCount64;
+            var repeatedKey = new KeyEventItem("KeyK", now);
+            repeatedKey.Press(now);
+            var items = new[] { new KeyEventItem("ControlLeft", now), repeatedKey, new KeyEventItem("Space", now) };
+            var controls = new List<KeycapControl>(items.Length);
+            var ordinaryKeys = new StackPanel { Orientation = Orientation.Horizontal };
             KeycapPreviewHost.Children.Clear();
 
-            if (cfg.Keycap.BackgroundEnabled)
+            foreach (var item in items)
             {
-                var accent = UiHelpers.ParseColor(
-                    cfg.Keycap.HighlightModifier ? cfg.Keycap.ModifierColor : cfg.GameKeys.AccentColor,
-                    Color.FromRgb(0x3A, 0x86, 0xFF));
-                GlassBrushes.ApplyGroupBackground(KeycapPreviewGroup, cfg.Keycap, accent, setPadding: false);
-                ApplyPreviewGlassLayers(KeycapPreviewGroup, KeycapPreviewGrain, KeycapPreviewSheen, cfg.Keycap);
-                KeycapPreviewHost.Margin = new Thickness(12, 9, 12, 9);
+                bool isSpace = KeycapControl.IsSpace(item);
+                var keycap = new KeycapControl
+                {
+                    Margin = new Thickness(item == repeatedKey ? 6 : 0, 0, 0, 0)
+                };
+                keycap.Bind(item, cfg, isPressed: item == repeatedKey, GamepadLayoutKind.Xbox);
+                controls.Add(keycap);
+                if (!isSpace) ordinaryKeys.Children.Add(keycap);
+            }
+
+            var normalGroup = GlassBrushes.BuildGroupContainer(
+                ordinaryKeys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7), rainbowRim: effect == "rainbow-rim");
+            var spaceGroup = GlassBrushes.BuildGroupContainer(
+                controls[^1], cfg.Keycap, accent, new Thickness(10, 7, 10, 7), transparent: true);
+            spaceGroup.Margin = new Thickness(16, 0, 0, 0);
+            KeycapPreviewHost.Children.Add(normalGroup);
+            KeycapPreviewHost.Children.Add(spaceGroup);
+
+            if (!animate) return;
+
+            if (animation == "wave")
+            {
+                for (int i = 0; i < controls.Count; i++)
+                    KeycapStreamWindow.PlayEntryAnimation(controls[i], animation, duration, i);
             }
             else
             {
-                KeycapPreviewGroup.Background = Brushes.Transparent;
-                KeycapPreviewGroup.BorderBrush = Brushes.Transparent;
-                KeycapPreviewGroup.BorderThickness = new Thickness(0);
-                KeycapPreviewGrain.Visibility = Visibility.Collapsed;
-                KeycapPreviewSheen.Visibility = Visibility.Collapsed;
-                KeycapPreviewHost.Margin = new Thickness(4);
+                KeycapStreamWindow.PlayEntryAnimation(normalGroup, animation, duration);
+                KeycapStreamWindow.PlayEntryAnimation(spaceGroup, animation, duration);
             }
 
-            long now = Environment.TickCount64;
-            var sample1 = new KeyEventItem("ControlLeft", now);
-            var sample2 = new KeyEventItem("ShiftLeft", now);
-            var sample3 = new KeyEventItem("KeyA", now);
-            sample3.Press(now);
-            var sample4 = new KeyEventItem("Num1", now);
-
-            var samples = new[] { sample1, sample2, sample3, sample4 };
-            for (int i = 0; i < samples.Length; i++)
-            {
-                var kc = new KeycapControl { Margin = new Thickness(i > 0 ? 7 : 0, 0, 0, 0) };
-                kc.Bind(samples[i], cfg, isPressed: i == 2, GamepadLayoutKind.Xbox);
-                KeycapPreviewHost.Children.Add(kc);
-            }
+            foreach (var keycap in controls)
+                keycap.PlayEffect(effect, accent, duration, cfg.Keycap.SpaceRippleEnabled);
         }
 
         private void UpdateStatusReadouts()
@@ -625,7 +641,6 @@ namespace Keyviz.Windows
         {
             if (PageGeneral == null) return;
             PageGeneral.Visibility = NavGeneral.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            PageAppearance.Visibility = NavAppearance.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageKeycap.Visibility = NavKeycap.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageMouse.Visibility = NavMouse.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageGameKeys.Visibility = NavGameKeys.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -633,10 +648,19 @@ namespace Keyviz.Windows
             PageBroadcast.Visibility = NavBroadcast.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageTelemetry.Visibility = NavTelemetry.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageAbout.Visibility = NavAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            SettingsScroll.Visibility = NavKeycap.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+            if (SettingsScroll.Visibility == Visibility.Visible) SettingsScroll.ScrollToTop();
             if (NavTelemetry.IsChecked == true)
             {
                 RefreshTelemetryView();
             }
+        }
+
+        private void KeycapTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || !ReferenceEquals(e.Source, sender)) return;
+            if (KeycapTabs.Template.FindName("KeycapTabScroll", KeycapTabs) is ScrollViewer scroll)
+                scroll.ScrollToTop();
         }
 
         private static void SelectComboTag(ComboBox combo, string tag)
@@ -833,32 +857,44 @@ namespace Keyviz.Windows
         private void General_Changed(object sender, RoutedEventArgs e)
         {
             if (_loading) return;
+            _configService.Update(c =>
+            {
+                c.General.HideHudOnStartup = HideHudOnStartupCheck.IsChecked == true;
+                c.General.HideDesktopOverlaysInGame = HideDesktopInGameCheck.IsChecked == true;
+                c.General.AutoSwitchInputMode = AutoSwitchCheck.IsChecked == true;
+                c.General.SoftwareRendering = SoftwareRenderCheck.IsChecked == true;
+            });
+        }
+
+        private void KeycapDisplay_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            _configService.Update(c => c.General.ShowKeycapStream = ShowKeycapStreamCheck.IsChecked == true);
+        }
+
+        private void KeycapFilter_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
             var filter = GetComboTag(FilterCombo, "modifiers");
-            var dir = GetComboTag(HistoryDirCombo, "column");
             _configService.Update(c =>
             {
                 c.General.Filter = filter;
                 c.General.ShowEventHistory = ShowHistoryCheck.IsChecked == true;
-                c.Appearance.FlexDirection = dir;
-                c.General.HideHudOnStartup = HideHudOnStartupCheck.IsChecked == true;
-                c.General.HideDesktopOverlaysInGame = HideDesktopInGameCheck.IsChecked == true;
-                c.General.ShowKeycapStream = ShowKeycapStreamCheck.IsChecked == true;
-                c.General.AutoSwitchInputMode = AutoSwitchCheck.IsChecked == true;
-                c.General.SoftwareRendering = SoftwareRenderCheck.IsChecked == true;
+                c.Appearance.FlexDirection = GetComboTag(HistoryDirCombo, "column");
             });
             UpdateFilterUi(filter, _configService.Current.General.AllowedKeys);
         }
 
-        private void General_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        private void KeycapHistory_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_loading || _configService == null || MaxHistoryVal == null || LingerVal == null) return;
-            int maxH = (int)Math.Round(MaxHistorySlider.Value);
+            if (_loading) return;
+            int maxHistory = (int)Math.Round(MaxHistorySlider.Value);
             int linger = (int)Math.Round(LingerSlider.Value);
-            MaxHistoryVal.Text = maxH.ToString();
+            MaxHistoryVal.Text = maxHistory.ToString();
             LingerVal.Text = $"{linger / 1000.0:F1}s";
             _configService.Update(c =>
             {
-                c.General.MaxHistory = maxH;
+                c.General.MaxHistory = maxHistory;
                 c.General.LingerDurationMs = linger;
             });
         }
@@ -912,134 +948,33 @@ namespace Keyviz.Windows
             }
         }
 
-        // Appearance handlers
-        private void Appearance_Changed(object sender, RoutedEventArgs e)
+        private void KeycapMonitor_Changed(object sender, RoutedEventArgs e)
         {
             if (_loading) return;
-            var mon = GetComboTag(MonitorCombo, "");
+            var monitor = GetComboTag(MonitorCombo, "");
+            _configService.Update(c => c.Appearance.MonitorName = string.IsNullOrEmpty(monitor) ? null : monitor);
+        }
+
+        private void KeycapAnimation_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
             _configService.Update(c =>
             {
-                c.Appearance.MonitorName = string.IsNullOrEmpty(mon) ? null : mon;
                 c.Appearance.Animation = GetComboTag(KcAnimCombo, "fade");
                 c.Appearance.KeycapEffect = GetComboTag(KcEffectCombo, "none");
+                c.Keycap.SpaceRippleEnabled = SpaceRippleCheck.IsChecked == true;
             });
-            PlayAnimPreview(animate: true);
+            RenderKeycapPreview(animate: true);
         }
 
-        private void ReplayAnimPreview_Click(object sender, RoutedEventArgs e)
+        private void ReplayAnimPreview_Click(object sender, RoutedEventArgs e) => RenderKeycapPreview(animate: true);
+
+        private void KeycapAnimation_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            PlayAnimPreview(animate: true);
-        }
-
-        private static void ApplyPreviewGlassLayers(Border outer, Border grain, Border sheen, KeycapSettings kc)
-        {
-            bool showGlass = kc.BackgroundEnabled && GlassBrushes.IsGlassBackgroundStyle(kc.BackgroundStyle);
-            if (!showGlass)
-            {
-                grain.Visibility = Visibility.Collapsed;
-                sheen.Visibility = Visibility.Collapsed;
-                return;
-            }
-            double inset = Math.Max(1.0, outer.BorderThickness.Left);
-            var innerRadius = new CornerRadius(Math.Max(2, outer.CornerRadius.TopLeft - inset));
-            grain.CornerRadius = innerRadius;
-            grain.Background = GlassBrushes.FrostedGrain;
-            grain.Visibility = Visibility.Visible;
-            sheen.CornerRadius = innerRadius;
-            sheen.Background = GlassBrushes.CreateTopSheenBrush(GlassBrushes.IsLightBackgroundStyle(kc.BackgroundStyle));
-            sheen.Visibility = Visibility.Visible;
-        }
-
-        private void PlayAnimPreview(bool animate)
-        {
-            if (AnimPreviewHost == null || AnimPreviewGroup == null) return;
-            var cfg = _configService.Current;
-            var accent = UiHelpers.ParseColor(
-                cfg.Keycap.HighlightModifier ? cfg.Keycap.ModifierColor : cfg.GameKeys.AccentColor,
-                Color.FromRgb(0x3A, 0x86, 0xFF));
-            string animKind = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
-            string effectKind = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
-
-            AnimPreviewGroup.BeginAnimation(OpacityProperty, null);
-            AnimPreviewGroup.Opacity = 1.0;
-            AnimPreviewGroup.RenderTransform = Transform.Identity;
-            AnimPreviewHost.Children.Clear();
-            if (cfg.Keycap.BackgroundEnabled)
-            {
-                GlassBrushes.ApplyGroupBackground(AnimPreviewGroup, cfg.Keycap, accent, setPadding: false);
-                if (effectKind == "rainbow-rim")
-                {
-                    AnimPreviewGroup.BorderBrush = GlassBrushes.CreateAnimatedRainbowRimBrush(animate: true);
-                    AnimPreviewGroup.BorderThickness = new Thickness(1.6);
-                }
-                ApplyPreviewGlassLayers(AnimPreviewGroup, AnimPreviewGrain, AnimPreviewSheen, cfg.Keycap);
-                AnimPreviewHost.Margin = new Thickness(10, 7, 10, 7);
-            }
-            else
-            {
-                AnimPreviewGroup.Background = Brushes.Transparent;
-                AnimPreviewGroup.BorderBrush = Brushes.Transparent;
-                AnimPreviewGroup.BorderThickness = new Thickness(0);
-                AnimPreviewGrain.Visibility = Visibility.Collapsed;
-                AnimPreviewSheen.Visibility = Visibility.Collapsed;
-                AnimPreviewHost.Margin = new Thickness(4);
-            }
-
-            long now = Environment.TickCount64;
-            var items = new[]
-            {
-                new KeyEventItem("ControlLeft", now),
-                new KeyEventItem("ShiftLeft", now),
-                new KeyEventItem("KeyK", now)
-            };
-
-            // Preview at a compact readable font size without mutating user config
-            var previewCfg = ConfigService.Deserialize(ConfigService.Serialize(cfg)) ?? cfg;
-            previewCfg.Keycap.FontSize = Math.Clamp(cfg.Keycap.FontSize, 14, 22);
-
-            var controls = new List<KeycapControl>(items.Length);
-            for (int i = 0; i < items.Length; i++)
-            {
-                var kc = new KeycapControl { Margin = new Thickness(i > 0 ? 6 : 0, 0, 0, 0) };
-                kc.Bind(items[i], previewCfg, isPressed: i == 2, GamepadLayoutKind.Xbox);
-                AnimPreviewHost.Children.Add(kc);
-                controls.Add(kc);
-            }
-
-            if (!animate) return;
-
-            if (animKind == "wave")
-            {
-                for (int i = 0; i < controls.Count; i++)
-                {
-                    KeycapStreamWindow.PlayEntryAnimation(controls[i], "wave", cfg.Appearance.AnimationDurationMs, i);
-                }
-            }
-            else if (animKind != "none")
-            {
-                KeycapStreamWindow.PlayEntryAnimation(AnimPreviewGroup, animKind, cfg.Appearance.AnimationDurationMs);
-            }
-
-            if (effectKind == "shimmer")
-            {
-                foreach (var c in controls) c.PlayShimmer(cfg.Appearance.AnimationDurationMs);
-            }
-            else if (effectKind == "ripple")
-            {
-                foreach (var c in controls) c.PlayRipple(accent, cfg.Appearance.AnimationDurationMs);
-            }
-            else if (effectKind == "pulse")
-            {
-                foreach (var c in controls) c.PlayPressPulse(cfg.Appearance.AnimationDurationMs);
-            }
-        }
-
-        private void Appearance_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (_loading || _configService == null || AnimDurVal == null) return;
-            int dur = (int)Math.Round(AnimDurSlider.Value);
-            AnimDurVal.Text = $"{dur}ms";
-            _configService.Update(c => c.Appearance.AnimationDurationMs = dur);
+            if (_loading) return;
+            int duration = (int)Math.Round(AnimDurSlider.Value);
+            AnimDurVal.Text = $"{duration}ms";
+            _configService.Update(c => c.Appearance.AnimationDurationMs = duration);
         }
 
         private void AppMarginLink_Click(object sender, RoutedEventArgs e)
@@ -1086,29 +1021,8 @@ namespace Keyviz.Windows
         private void KeycapStyle_Changed(object sender, SelectionChangedEventArgs e)
         {
             if (_loading) return;
-            string style = GetComboTag(KcStyleCombo, "lowprofile");
-            bool autoSwitchedBg = false;
-            _configService.Update(c =>
-            {
-                c.Appearance.KeycapStyle = style;
-                if (style == "minimal")
-                {
-                    c.Keycap.Variant = "icon";
-                    c.Keycap.HighlightModifier = false;
-                    c.Keycap.ShowIcon = true;
-                }
-                else if (style == "glass" && string.Equals(c.Keycap.BackgroundStyle, "solid", StringComparison.OrdinalIgnoreCase))
-                {
-                    c.Keycap.BackgroundStyle = "frosted-dark";
-                    autoSwitchedBg = true;
-                }
-            });
-            if (style == "minimal" || autoSwitchedBg) LoadFromConfig();
-            else
-            {
-                RenderKeycapPreview();
-                PlayAnimPreview(animate: false);
-            }
+            _configService.Update(c => c.Appearance.KeycapStyle = GetComboTag(KcStyleCombo, "lowprofile"));
+            RenderKeycapPreview();
         }
 
         private void KcSchemeCombo_Changed(object sender, SelectionChangedEventArgs e)
@@ -1169,7 +1083,6 @@ namespace Keyviz.Windows
             });
             UpdateModifierRowVisibility(highlightMod);
             RenderKeycapPreview();
-            PlayAnimPreview(animate: false);
         }
 
         private void KcCaps_Changed(object sender, RoutedEventArgs e)

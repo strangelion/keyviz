@@ -49,6 +49,16 @@ dotnet run --project tests\Keyviz.Tests\Keyviz.Tests.csproj -c Release
 .\dist\Keyviz.exe
 ```
 
+## Windows 安装包
+
+使用 Inno Setup 6（包含简体中文语言文件）生成当前用户安装包：
+
+```powershell
+powershell -File .\scripts\build-installer.ps1
+```
+
+生成的 `dist\Keyviz-Native-Setup-x64.exe` 包含 .NET Desktop Runtime，可在 Windows x64 上直接安装。安装程序可以通过 Windows 的「已安装的应用」卸载。构建时可用 `-OutputDirectory` 指定输出目录，或用 `-Sign` 复用本机已有的开发签名证书。
+
 ## 代码签名与本地信任
 
 本仓库提供了自签名 Windows Authenticode 代码签名脚本（私钥仅保存在当前用户的 Windows 证书存储 `Cert:\CurrentUser\My` 中，不会写入仓库）：

@@ -16,6 +16,16 @@
             </Border.RenderTransform>
         </Border>
 
+        <Border x:Name="SpaceWaveEcho"
+                IsHitTestVisible="False"
+                Opacity="0"
+                BorderThickness="2"
+                RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="SpaceWaveEchoScale"/>
+            </Border.RenderTransform>
+        </Border>
+
         <!-- Outer sculpted shell -->
         <Border x:Name="OuterShell" CornerRadius="10" Margin="0" RenderTransformOrigin="0.5,0.5">
             <Border.RenderTransform>
@@ -67,28 +77,20 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Diagonal glass shimmer sweep (effect: shimmer), clipped to rounded inner face -->
-                    <Grid x:Name="ShimmerClipHost" IsHitTestVisible="False">
-                        <Border x:Name="ShimmerBand"
-                                Width="30"
-                                HorizontalAlignment="Left"
-                                IsHitTestVisible="False"
-                                Opacity="0">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                    <GradientStop Color="#00FFFFFF" Offset="0"/>
-                                    <GradientStop Color="#88FFFFFF" Offset="0.5"/>
-                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Border.RenderTransform>
-                                <TransformGroup>
-                                    <SkewTransform AngleX="-22"/>
-                                    <TranslateTransform x:Name="ShimmerTranslate" X="-45"/>
-                                </TransformGroup>
-                            </Border.RenderTransform>
-                        </Border>
-                    </Grid>
+                    <!-- The rounded surface draws the moving highlight directly. -->
+                    <Border x:Name="ShimmerSurface" IsHitTestVisible="False" Opacity="0">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0.2" EndPoint="1,0.8">
+                                <GradientStop Color="#00FFFFFF" Offset="0.24"/>
+                                <GradientStop Color="#BFFFFFFF" Offset="0.46"/>
+                                <GradientStop Color="#FFFFFFFF" Offset="0.51"/>
+                                <GradientStop Color="#00FFFFFF" Offset="0.76"/>
+                                <LinearGradientBrush.RelativeTransform>
+                                    <TranslateTransform x:Name="ShimmerTranslate" X="-1"/>
+                                </LinearGradientBrush.RelativeTransform>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
                 </Grid>
             </Border>
         </Border>

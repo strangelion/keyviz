@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using Forms = System.Windows.Forms;
 using Keyviz.Controls;
 using Keyviz.Helpers;
@@ -62,6 +64,7 @@ namespace Keyviz.Tests
             Run("EditPositionTarget scopes visibility per panel including when disabled or HideHudOnStartup", TestEditPositionTargetVisibility);
             Run("Frosted glass materials, neon/capsule keycaps, and stream effects work cleanly (STA)", TestFrostedGlassAndEffects);
             Run("KeycapStreamWindow reuses visual tree across KeyUp and adds transparent animation bleed (STA)", TestKeycapStreamReusesVisualsOnKeyUp);
+            Run("Keyboard Space stays transparent and plays a two-ring effect (STA)", TestTransparentSpace);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -1245,6 +1248,13 @@ namespace Keyviz.Tests
                         kc.Bind(item, cfg, isPressed: true, GamepadLayoutKind.Xbox);
                         kc.Measure(new Size(200, 120));
                         Assert(kc.DesiredSize.Width > 10 && kc.DesiredSize.Height > 10, $"Keycap style {style} measured cleanly");
+                        var pressedSize = kc.DesiredSize;
+                        kc.Bind(item, cfg, isPressed: false, GamepadLayoutKind.Xbox);
+                        kc.Measure(new Size(200, 120));
+                        Assert(kc.DesiredSize == pressedSize, $"Key-up must keep the {style} keycap dimensions stable");
+                        var innerFace = (Border)kc.FindName("InnerFace");
+                        var shimmer = (Border)kc.FindName("ShimmerSurface");
+                        Assert(shimmer.CornerRadius == innerFace.CornerRadius, $"Shimmer must use the {style} face radius before its first render");
                         kc.PlayShimmer(220);
                         kc.PlayRipple(System.Windows.Media.Colors.DeepSkyBlue, 220);
                         kc.PlayPressPulse(180);
@@ -1279,9 +1289,10 @@ namespace Keyviz.Tests
                     Assert(container.Padding == new Thickness(0), "Outer group border padding must be 0 so frosted layers fill rounded border");
                     var g = container.Child as System.Windows.Controls.Grid;
                     Assert(g != null && !g.ClipToBounds, "Group inner grid must NOT clip CountBadge");
-                    Assert(g!.Children.Count == 3, $"Expected grain + sheen + content layers, got {g.Children.Count}");
-                    var grainLayer = (System.Windows.Controls.Border)g.Children[0];
-                    var sheenLayer = (System.Windows.Controls.Border)g.Children[1];
+                    Assert(g!.Children.Count == 2, "Backdrop and keycap content must be separate layers");
+                    var glass = (Grid)((Border)g.Children[0]).Child;
+                    var grainLayer = (Border)glass.Children[0];
+                    var sheenLayer = (Border)glass.Children[1];
                     Assert(grainLayer.CornerRadius.TopLeft > 0 && sheenLayer.CornerRadius.TopLeft > 0, "Frosted layers must have rounded CornerRadius");
 
                     // Regression test: BeginTime=null disables WPF animations! Verify staggerIndex=0 actually completes to Opacity=1 & resting transform.
@@ -1359,6 +1370,83 @@ namespace Keyviz.Tests
                     Assert(ReferenceEquals(rootOnDown, rootOnUp), "KeyUp MUST reuse the exact same group visual instance instead of rebuilding");
 
                     win.Close();
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestTransparentSpace()
+        {
+            var defaults = ConfigService.Deserialize("""{"keycap":{}}""")!;
+            Assert(defaults.Keycap.SpaceRippleEnabled, "Older configurations must enable the Space ripple by default");
+            defaults.Keycap.SpaceRippleEnabled = false;
+            Assert(!ConfigService.Deserialize(ConfigService.Serialize(defaults))!.Keycap.SpaceRippleEnabled, "The Space ripple preference must roundtrip");
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using var keeper = new OverlayTopmostKeeper();
+                    var window = new KeycapStreamWindow(keeper);
+                    try
+                    {
+                        var cfg = new AppConfig();
+                        cfg.Appearance.Animation = "none";
+                        cfg.Appearance.KeycapEffect = "none";
+                        cfg.Appearance.KeycapStyle = "neon";
+                        cfg.Keycap.BackgroundStyle = "aurora";
+                        var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                        long now = Environment.TickCount64;
+                        var space = new KeyEventItem("Space", now);
+                        var group = new KeyGroup { Id = 7, CreatedAtMs = now, Keys = new List<KeyEventItem> { new("ControlLeft", now) } };
+                        window.Render(new[] { group }, new[] { "ControlLeft" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        var root = (Border)window.GetGroupVisualRoot(group.Id)!;
+                        var layers = (Grid)root.Child;
+                        var backdrop = (Border)layers.Children[0];
+                        Assert(backdrop.Visibility == Visibility.Visible, "An ordinary key group must keep its configured backdrop");
+
+                        group.Keys.Add(space);
+                        window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        Assert(ReferenceEquals(window.GetGroupVisualRoot(group.Id), root), "Adding Space must preserve the group visual");
+                        Assert(backdrop.Visibility == Visibility.Hidden, "A group with Space must expose the desktop through the Space slot");
+
+                        var panel = (StackPanel)((Border)layers.Children[1]).Child;
+                        var cap = (KeycapControl)panel.Children[1];
+                        Assert(cap.HasVectorIcon, "Transparent Space still has its key icon");
+                        Assert(((Border)cap.FindName("OuterShell")).Background == Brushes.Transparent &&
+                               ((Border)cap.FindName("InnerFace")).Background == Brushes.Transparent,
+                               "Space must not inherit the neon cap fill");
+
+                        var ring = (Border)cap.FindName("RippleRing");
+                        var echo = (Border)cap.FindName("SpaceWaveEcho");
+                        Assert(ring.HasAnimatedProperties && echo.HasAnimatedProperties, "Space must start both rings even with ordinary effects disabled");
+
+                        group.Keys.Remove(space);
+                        window.Render(new[] { group }, new[] { "ControlLeft" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        Assert(backdrop.Visibility == Visibility.Visible, "Removing Space must restore the ordinary backdrop");
+
+                        cfg.Keycap.SpaceRippleEnabled = false;
+                        group.Keys.Add(space);
+                        window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
+                        panel = (StackPanel)((Border)layers.Children[1]).Child;
+                        cap = (KeycapControl)panel.Children[1];
+                        Assert(!((Border)cap.FindName("RippleRing")).HasAnimatedProperties &&
+                               !((Border)cap.FindName("SpaceWaveEcho")).HasAnimatedProperties,
+                               "Disabling the Space ripple must suppress both rings");
+                    }
+                    finally
+                    {
+                        window.Close();
+                    }
                 }
                 catch (Exception ex)
                 {
