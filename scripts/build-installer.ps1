@@ -1,7 +1,9 @@
 param(
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\dist'),
     [string]$IsccPath,
-    [switch]$Sign
+    [switch]$Sign,
+    [ValidatePattern('^[0-9a-f]{40}$')][string]$SigningThumbprint,
+    [string]$TimestampUrl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,13 +26,39 @@ if (-not $IsccPath) {
 
 if ($Sign) {
     $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
-        Where-Object { $_.Subject -eq 'CN=Keyviz Native Local Dev' -and $_.NotAfter -gt (Get-Date) } |
+        Where-Object {
+            $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) -and
+            (($SigningThumbprint -and $_.Thumbprint -eq $SigningThumbprint) -or
+             (!$SigningThumbprint -and $_.Subject -eq 'CN=Keyviz Native Local Dev'))
+        } |
         Sort-Object NotAfter -Descending | Select-Object -First 1
     $signTool = Get-ChildItem (Join-Path $programFilesX86 'Windows Kits\10\bin') -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -match '\\x64\\' } |
         Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $cert -or -not $signTool) {
-        throw 'Signing requires the existing Keyviz local code-signing certificate and Windows SDK SignTool.'
+        throw 'Signing requires the selected code-signing certificate and Windows SDK SignTool.'
+    }
+}
+
+function Invoke-PackageSigning {
+    param([string[]]$Paths)
+
+    $arguments = @('sign', '/sha1', $cert.Thumbprint, '/fd', 'SHA256')
+    if ($TimestampUrl) { $arguments += @('/tr', $TimestampUrl, '/td', 'SHA256') }
+    & $signTool.FullName @arguments @Paths
+    if ($LASTEXITCODE -ne 0) { throw "SignTool failed with exit code $LASTEXITCODE." }
+
+    if ($TimestampUrl) {
+        & $signTool.FullName verify /pa /tw @Paths
+        if ($LASTEXITCODE -ne 0) { throw "Signature verification failed with exit code $LASTEXITCODE." }
+
+        foreach ($path in $Paths) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $path
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $cert.Thumbprint -or
+                !$signature.TimeStamperCertificate) {
+                throw "The expected signature and timestamp are missing from $path."
+            }
+        }
     }
 }
 
@@ -43,8 +71,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
 
     if ($Sign) {
-        & $signTool.FullName sign /sha1 $cert.Thumbprint /fd SHA256 (Join-Path $publishDir 'Keyviz.exe') (Join-Path $publishDir 'Keyviz.dll')
-        if ($LASTEXITCODE -ne 0) { throw "Application signing failed with exit code $LASTEXITCODE." }
+        Invoke-PackageSigning -Paths @((Join-Path $publishDir 'Keyviz.exe'), (Join-Path $publishDir 'Keyviz.dll'))
     }
 
     & $IsccPath /Qp "/DPublishDir=$publishDir" "/O$destination" $setupScript
@@ -52,8 +79,7 @@ try {
 
     $installer = Join-Path $destination 'Keyviz-Native-Setup-x64.exe'
     if ($Sign) {
-        & $signTool.FullName sign /sha1 $cert.Thumbprint /fd SHA256 $installer
-        if ($LASTEXITCODE -ne 0) { throw "Installer signing failed with exit code $LASTEXITCODE." }
+        Invoke-PackageSigning -Paths @($installer)
     }
     Get-Item -LiteralPath $installer
 }
