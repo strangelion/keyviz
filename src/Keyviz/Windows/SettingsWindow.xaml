@@ -1,0 +1,1944 @@
+<Window x:Class="Keyviz.Windows.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Keyviz.Controls"
+        Title="Keyviz Native"
+        Width="980"
+        Height="720"
+        MinWidth="840"
+        MinHeight="580"
+        WindowStartupLocation="CenterScreen"
+        Background="#FF0C0E14"
+        Foreground="#FFF1F5F9"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI">
+    <Window.Resources>
+        <SolidColorBrush x:Key="AccentBrush" Color="#FF3B82F6"/>
+        <SolidColorBrush x:Key="SurfaceCard" Color="#FF151924"/>
+        <SolidColorBrush x:Key="SurfaceInput" Color="#FF0E1119"/>
+        <SolidColorBrush x:Key="BorderSubtle" Color="#1FFFFFFF"/>
+
+        <Style x:Key="CardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SurfaceCard}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="16,12"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#FF64748B"/>
+            <Setter Property="Margin" Value="2,6,0,7"/>
+        </Style>
+
+        <Style x:Key="RowLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#FFE2E8F0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="RowDesc" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="#FF64748B"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+
+        <Style x:Key="SliderVal" TargetType="TextBlock">
+            <Setter Property="Width" Value="52"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="FontFamily" Value="Consolas, Segoe UI"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#FF94A3B8"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="NavBtn" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#FFB4C0D2"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="Margin" Value="0,1.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Border x:Name="Indicator" Width="3" Height="16" CornerRadius="2" Background="#FF60A5FA"
+                                        HorizontalAlignment="Left" Margin="-8,0,0,0" Opacity="0"/>
+                                <ContentPresenter VerticalAlignment="Center" Margin="2,0,0,0"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF"/>
+                                <Setter Property="Foreground" Value="#FFE2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#243B82F6"/>
+                                <Setter TargetName="Indicator" Property="Opacity" Value="1"/>
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SegRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#FFB4C0D2"/>
+            <Setter Property="Background" Value="#FF0E1119"/>
+            <Setter Property="BorderBrush" Value="#2A3142"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF1E2536"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF3B82F6"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF60A5FA"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ActionBtn" TargetType="Button">
+            <Setter Property="Background" Value="#FF3B82F6"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="13,7"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF2563EB"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF1D4ED8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SecondaryBtn" TargetType="Button">
+            <Setter Property="Background" Value="#FF232836"/>
+            <Setter Property="Foreground" Value="#FFE2E8F0"/>
+            <Setter Property="BorderBrush" Value="#26FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="11,6"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF2D3446"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#44FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LinkToggle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="5,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#FF94A3B8"/>
+            <Setter Property="Background" Value="#FF0E1119"/>
+            <Setter Property="BorderBrush" Value="#2A3142"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2C3B82F6"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF60A5FA"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SwatchBtn" TargetType="Button">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="9"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="White"/>
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#FFE2E8F0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent" Margin="0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0" RecognizesAccessKey="True"/>
+                            <Border x:Name="Track" Grid.Column="1" Width="40" Height="22" CornerRadius="11"
+                                    Background="#FF282F40" BorderBrush="#28FFFFFF" BorderThickness="1">
+                                <Ellipse x:Name="Thumb" Width="16" Height="16" Fill="#FFCBD5E1"
+                                         HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#55FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#FF3B82F6"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#FF60A5FA"/>
+                                <Setter TargetName="Thumb" Property="Fill" Value="White"/>
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource SurfaceInput}"/>
+            <Setter Property="Foreground" Value="#FFF1F5F9"/>
+            <Setter Property="CaretBrush" Value="#FF60A5FA"/>
+            <Setter Property="BorderBrush" Value="#2A3142"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#44FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF3B82F6"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#FFE2E8F0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}" Margin="3,1">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2C3B82F6"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF3B82F6"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#FFF1F5F9"/>
+            <Setter Property="Background" Value="{StaticResource SurfaceInput}"/>
+            <Setter Property="BorderBrush" Value="#2A3142"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd"
+                                                Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                BorderThickness="1"
+                                                CornerRadius="7">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="26"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Path Grid.Column="1" Data="M 0,0 L 4,4 L 8,0" Stroke="#FF94A3B8" StrokeThickness="1.5"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF"/>
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF3B82F6"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              Margin="11,6,28,6"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left"/>
+                            <Popup Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                                <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="280" Margin="0,4,0,0"
+                                        Background="#FF181D2B" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="9" Padding="2,4">
+                                    <ScrollViewer SnapsToDevicePixels="True" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel IsItemsHost="True"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="Slider">
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center">
+                            <Border Height="5" CornerRadius="2.5" Background="#FF242B3D" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="5" CornerRadius="2.5" Background="#FF3B82F6"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="5" Background="Transparent"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="Th" Width="15" Height="15" CornerRadius="7.5"
+                                                        Background="White" BorderBrush="#FF3B82F6" BorderThickness="2"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Th" Property="Width" Value="17"/>
+                                                        <Setter TargetName="Th" Property="Height" Value="17"/>
+                                                        <Setter TargetName="Th" Property="CornerRadius" Value="8.5"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="6"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border Background="#38FFFFFF" CornerRadius="3" Margin="1,2"/>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="222"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar -->
+        <Border Grid.Column="0" Background="#FF0F131C" BorderBrush="#1AFFFFFF" BorderThickness="0,0,1,0" Padding="14,16">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,18">
+                    <Border Width="34" Height="34" CornerRadius="9" Margin="0,0,10,0" Background="#FF1B2336" BorderBrush="#28FFFFFF" BorderThickness="1">
+                        <Image Source="/Assets/app-logo.png" Width="22" Height="22" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Keyviz" FontSize="15.5" FontWeight="Bold" Foreground="White"/>
+                        <TextBlock Text="v2.1.2 · Native" FontSize="11" Foreground="#FF64748B"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <Border DockPanel.Dock="Bottom" Background="#FF161C29" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10,8" Margin="0,10,0,0">
+                    <TextBlock x:Name="StatusSummaryText" Text="● 运行中" FontSize="11" Foreground="#FF4ADE80" TextWrapping="Wrap"/>
+                </Border>
+
+                <StackPanel>
+                    <RadioButton x:Name="NavGeneral" Style="{StaticResource NavBtn}" Content="⚙  通用" IsChecked="True" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavAppearance" Style="{StaticResource NavBtn}" Content="🖥  外观" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavKeycap" Style="{StaticResource NavBtn}" Content="⌨  键帽" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavMouse" Style="{StaticResource NavBtn}" Content="🖱  鼠标" Checked="Nav_Checked"/>
+                    <Border Height="1" Background="#16FFFFFF" Margin="8,8"/>
+                    <RadioButton x:Name="NavGameKeys" Style="{StaticResource NavBtn}" Content="🎯  游戏键位" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavGamepad" Style="{StaticResource NavBtn}" Content="🎮  手柄" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavBroadcast" Style="{StaticResource NavBtn}" Content="🐱  直播与卡通" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavTelemetry" Style="{StaticResource NavBtn}" Content="📊  数据统计" Checked="Nav_Checked"/>
+                    <Border Height="1" Background="#16FFFFFF" Margin="8,8"/>
+                    <RadioButton x:Name="NavAbout" Style="{StaticResource NavBtn}" Content="ⓘ  关于" Checked="Nav_Checked"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Content -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="24,20">
+            <Grid>
+                <!-- 1. General Page -->
+                <StackPanel x:Name="PageGeneral" Visibility="Visible">
+                    <TextBlock Text="通用" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="基础与快捷键" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="界面语言" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="LanguageCombo" Width="220" SelectionChanged="LanguageCombo_Changed">
+                                    <ComboBoxItem Content="简体中文" Tag="zh-CN"/>
+                                    <ComboBoxItem Content="English" Tag="en-US"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="开关监听快捷键" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="点击右侧按钮后按下新组合键（Esc 取消）" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" x:Name="ToggleShortcutBtn" Style="{StaticResource SecondaryBtn}" Width="220" Content="Shift + F10" Click="RecordToggleShortcut_Click"/>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="拖动位置快捷键" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="开启/锁定屏幕上的悬浮窗拖动模式" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" x:Name="EditShortcutBtn" Style="{StaticResource SecondaryBtn}" Width="220" Content="Shift + F9" Click="RecordEditShortcut_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="按键过滤 (Filter)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="键帽流过滤模式" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock x:Name="FilterDescText" Text="仅显示修饰键组合（如 Ctrl+C、Win+E）" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" x:Name="FilterCombo" Width="220" SelectionChanged="General_Changed">
+                                    <ComboBoxItem Content="全部 (Off)" Tag="none"/>
+                                    <ComboBoxItem Content="仅快捷键 (Hotkeys)" Tag="modifiers"/>
+                                    <ComboBoxItem Content="游戏常用 (Gaming)" Tag="gaming"/>
+                                    <ComboBoxItem Content="自定义 (Custom)" Tag="custom"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <StackPanel x:Name="CustomFilterPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" x:Name="CustomFilterCountText" Text="已选 0 个按键（按住 Ctrl 点击可批量切换同类按键）" FontSize="11.5" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                    <WrapPanel Grid.Column="1">
+                                        <Button Style="{StaticResource SecondaryBtn}" Content="修饰键" Padding="9,4" Margin="0,0,5,0" Click="FilterPresetModifiers_Click"/>
+                                        <Button Style="{StaticResource SecondaryBtn}" Content="全选" Padding="9,4" Margin="0,0,5,0" Click="FilterPresetAll_Click"/>
+                                        <Button Style="{StaticResource SecondaryBtn}" Content="清空" Padding="9,4" Click="FilterPresetClear_Click"/>
+                                    </WrapPanel>
+                                </Grid>
+                                <controls:KeyboardPickerControl x:Name="CustomFilterPicker" UseFilterMouseKeys="True" LazyInit="True" Height="218"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="历史记录 (History)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="ShowHistoryCheck" Content="保留历史按键记录" Margin="0,4" Click="General_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="历史排列方向" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="HistoryDirCombo" Width="220" SelectionChanged="General_Changed">
+                                    <ComboBoxItem Content="垂直 (Column)" Tag="column"/>
+                                    <ComboBoxItem Content="水平 (Row)" Tag="row"/>
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="最大历史组数" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="MaxHistorySlider" Width="168" Minimum="1" Maximum="20" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="General_SliderChanged"/>
+                                    <TextBlock x:Name="MaxHistoryVal" Text="5" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="原生与串流优化" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,2,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="当前运行权限" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock x:Name="AdminStatusDesc" Text="○ 普通权限（部分管理员游戏内可能无法捕获输入）" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" x:Name="RestartAdminBtn" Style="{StaticResource ActionBtn}" Content="🛡 以管理员身份重启" Click="RestartAdminBtn_Click"/>
+                            </Grid>
+                            <Border Height="1" Background="#14FFFFFF" Margin="0,0,0,6"/>
+                            <CheckBox x:Name="StartWithWindowsCheck" Content="开机自动启动（普通权限，后台常驻）" Margin="0,4" Click="StartWithWindows_Click"/>
+                            <CheckBox x:Name="ElevatedStartupCheck" Content="以管理员权限开机自启（任务计划程序，免 UAC 弹窗，支持管理员游戏）" Margin="0,4" Click="ElevatedStartup_Click"/>
+                            <CheckBox x:Name="HideHudOnStartupCheck" Content="启动时默认隐藏右下角游戏键位/手柄（仅 --hud-on 触发时显示）" Margin="0,4" Click="General_Changed"/>
+                            <CheckBox x:Name="HideDesktopInGameCheck" Content="游戏中自动隐藏鼠标指示器与键帽流（关闭游戏或切回桌面自动恢复）" Margin="0,4" Click="General_Changed"/>
+                            <Grid Margin="0,4,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="额外游戏进程名（可选）" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="默认自动识别全屏/无边框游戏；窗口化游戏可填进程名，逗号分隔如 YuanShen, cs2" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <TextBox Grid.Column="1" x:Name="GameWhitelistBox" Width="220" LostFocus="GameWhitelist_LostFocus"/>
+                            </Grid>
+                            <CheckBox x:Name="ShowKeycapStreamCheck" Content="启用桌面按键流（原版 Keyviz 按键弹幕）" Margin="0,4" Click="General_Changed"/>
+                            <CheckBox x:Name="AutoSwitchCheck" Content="使用手柄时自动隐藏键盘悬浮窗（无手柄时自动隐藏手柄）" Margin="0,4" Click="General_Changed"/>
+                            <CheckBox x:Name="SoftwareRenderCheck" Content="纯软件渲染（低内存防崩溃，重启生效）" Margin="0,4" Click="General_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Sunshine 串流命令 (Do / Undo)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="常驻模式推荐：用 --hud-on / --hud-off 仅开关右下角悬浮窗，不影响平时桌面使用。" Style="{StaticResource RowDesc}" Margin="0,0,0,8"/>
+                            <Grid Margin="0,4,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="串流目标显示器" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="执行 --hud-on 时自动切换 HUD 所在屏幕；--hud-off 自动恢复" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" x:Name="StreamMonitorCombo" Width="220" SelectionChanged="StreamMonitorCombo_Changed"/>
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="96"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Do 显示右下角" FontSize="12" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <TextBox Grid.Column="1" x:Name="SunshineHudOnBox" IsReadOnly="True" Margin="0,0,8,0"/>
+                                <Button Grid.Column="2" x:Name="CopyHudOnBtn" Style="{StaticResource SecondaryBtn}" Content="复制" Width="72" Click="CopyHudOnCmd_Click"/>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="96"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Undo 隐藏右下角" FontSize="12" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <TextBox Grid.Column="1" x:Name="SunshineHudOffBox" IsReadOnly="True" Margin="0,0,8,0"/>
+                                <Button Grid.Column="2" x:Name="CopyHudOffBtn" Style="{StaticResource SecondaryBtn}" Content="复制" Width="72" Click="CopyHudOffCmd_Click"/>
+                            </Grid>
+                            <Grid Margin="0,6,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="96"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Undo 完全退出" FontSize="12" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <TextBox Grid.Column="1" x:Name="SunshineUndoBox" IsReadOnly="True" Margin="0,0,8,0"/>
+                                <Button Grid.Column="2" x:Name="CopyUndoBtn" Style="{StaticResource SecondaryBtn}" Content="复制" Width="72" Click="CopyUndoCmd_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <WrapPanel Margin="0,2,0,8">
+                        <Button Style="{StaticResource SecondaryBtn}" Content="导入配置 JSON" Click="ImportBtn_Click" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource SecondaryBtn}" Content="导出配置 JSON" Click="ExportBtn_Click"/>
+                    </WrapPanel>
+                </StackPanel>
+
+                <!-- 2. Appearance Page -->
+                <StackPanel x:Name="PageAppearance" Visibility="Collapsed">
+                    <TextBlock Text="外观" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="位置 (Position)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="显示屏幕" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="选择按键可视化所在的显示器（支持自动识别 VDD/Apollo 虚拟屏）" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ComboBox x:Name="MonitorCombo" Width="220" SelectionChanged="Appearance_Changed"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="刷新" Margin="6,0,0,0" Padding="10,5" Click="RefreshMonitors_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="对齐位置" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="点击九宫格设置按键流显示位置（禁用正中）" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <controls:AlignmentGridControl Grid.Column="1" x:Name="AppAlignGrid" AllowCenter="False"/>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="边缘间距 (Margin)" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="按键流距离屏幕边缘的距离 (px)" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="X" FontSize="11.5" Foreground="#FF94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox x:Name="AppMarginXBox" Width="58" LostFocus="AppMargin_LostFocus"/>
+                                    <ToggleButton x:Name="AppMarginLinkToggle" Style="{StaticResource LinkToggle}" Content="🔗" ToolTip="锁定 X/Y 间距同步" Click="AppMarginLink_Click"/>
+                                    <TextBlock Text="Y" FontSize="11.5" Foreground="#FF94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox x:Name="AppMarginYBox" Width="58" LostFocus="AppMargin_LostFocus"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <WrapPanel Margin="0,8,0,2">
+                                <Button Style="{StaticResource ActionBtn}" Content="拖动键帽流位置" Tag="keycap" Margin="0,0,8,0" Click="EditPositionBtn_Click"/>
+                                <Button Style="{StaticResource SecondaryBtn}" Content="重置默认位置" Click="AppResetPos_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="动画 (Animation)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="停留时长 (Duration)" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="按键在屏幕上保持显示的时间" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="LingerSlider" Width="168" Minimum="500" Maximum="15000" TickFrequency="100" IsSnapToTickEnabled="True" ValueChanged="General_SliderChanged"/>
+                                    <TextBlock x:Name="LingerVal" Text="5.0s" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="进入动画" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="KcAnimCombo" Width="220" SelectionChanged="Appearance_Changed">
+                                    <ComboBoxItem Content="无动画 (None)" Tag="none"/>
+                                    <ComboBoxItem Content="淡入淡出 (Fade)" Tag="fade"/>
+                                    <ComboBoxItem Content="缩放弹出 (Zoom)" Tag="zoom"/>
+                                    <ComboBoxItem Content="弹性回弹 (Spring)" Tag="spring"/>
+                                    <ComboBoxItem Content="轻盈上浮 (Float)" Tag="float"/>
+                                    <ComboBoxItem Content="重力坠落 (Drop)" Tag="drop"/>
+                                    <ComboBoxItem Content="横向滑入 (Slide)" Tag="slide"/>
+                                    <ComboBoxItem Content="倾斜弹入 (Pop Tilt)" Tag="pop-tilt"/>
+                                    <ComboBoxItem Content="打字机落键 (Typewriter)" Tag="typewriter"/>
+                                    <ComboBoxItem Content="波浪错落 (Wave)" Tag="wave"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="键帽流特效 (Effect)" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="击键时叠加扫光、波纹或流光边框" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" x:Name="KcEffectCombo" Width="220" SelectionChanged="Appearance_Changed">
+                                    <ComboBoxItem Content="无特效 (None)" Tag="none"/>
+                                    <ComboBoxItem Content="玻璃扫光 (Shimmer)" Tag="shimmer"/>
+                                    <ComboBoxItem Content="击键波纹 (Ripple)" Tag="ripple"/>
+                                    <ComboBoxItem Content="弹性脉动 (Pulse)" Tag="pulse"/>
+                                    <ComboBoxItem Content="彩虹流光框 (Rainbow Rim)" Tag="rainbow-rim"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="动画速度 (Speed)" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="数值越大动画越缓慢柔和" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="AnimDurSlider" Width="168" Minimum="50" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="Appearance_SliderChanged"/>
+                                    <TextBlock x:Name="AnimDurVal" Text="220ms" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Live animation & effect preview -->
+                            <Border Background="#18FFFFFF" CornerRadius="10" Padding="16,20" Margin="0,8,0,2" MinHeight="96">
+                                <Grid>
+                                    <TextBlock Text="动效预览" FontSize="11" FontWeight="SemiBold" Foreground="#FF64748B" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                    <Border x:Name="AnimPreviewGroup" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="12" Padding="0" Margin="0,6,0,0">
+                                        <Grid>
+                                            <Border x:Name="AnimPreviewGrain" CornerRadius="10" IsHitTestVisible="False" Visibility="Collapsed"/>
+                                            <Border x:Name="AnimPreviewSheen" CornerRadius="10" IsHitTestVisible="False" Visibility="Collapsed"/>
+                                            <StackPanel x:Name="AnimPreviewHost" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,7"/>
+                                        </Grid>
+                                    </Border>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="重播预览" HorizontalAlignment="Right" VerticalAlignment="Top" Padding="8,3" FontSize="11" Click="ReplayAnimPreview_Click"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 3. Keycap Page -->
+                <StackPanel x:Name="PageKeycap" Visibility="Collapsed">
+                    <TextBlock Text="键帽" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <!-- Live Keycap Preview -->
+                    <Border Style="{StaticResource CardStyle}" Padding="18,22">
+                        <Grid>
+                            <TextBlock Text="实时预览" FontSize="11" FontWeight="SemiBold" Foreground="#FF64748B" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-2,-10,0,0"/>
+                            <Border x:Name="KeycapPreviewGroup" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="12" Padding="0">
+                                <Grid>
+                                    <Border x:Name="KeycapPreviewGrain" CornerRadius="10" IsHitTestVisible="False" Visibility="Collapsed"/>
+                                    <Border x:Name="KeycapPreviewSheen" CornerRadius="10" IsHitTestVisible="False" Visibility="Collapsed"/>
+                                    <StackPanel x:Name="KeycapPreviewHost" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,9"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="预设 (Preset)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="键帽风格" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="KcStyleCombo" Width="220" SelectionChanged="KeycapStyle_Changed">
+                                    <ComboBoxItem Content="极简 (Minimal)" Tag="minimal"/>
+                                    <ComboBoxItem Content="笔记本 (Laptop)" Tag="laptop"/>
+                                    <ComboBoxItem Content="矮轴 (Lowprofile)" Tag="lowprofile"/>
+                                    <ComboBoxItem Content="机械 PBT" Tag="pbt"/>
+                                    <ComboBoxItem Content="毛玻璃 (Frosted Glass)" Tag="glass"/>
+                                    <ComboBoxItem Content="赛博霓虹 (Cyber Neon)" Tag="neon"/>
+                                    <ComboBoxItem Content="悬浮胶囊 (Floating Pill)" Tag="capsule"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="配色方案" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <ComboBox x:Name="KcSchemeCombo" Width="156" SelectionChanged="KcSchemeCombo_Changed"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="随机" Width="58" Margin="6,0,0,0" Click="KcRandomize_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,6,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="样式配置" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="导入配置" Width="106" Margin="0,0,8,0" Click="ImportBtn_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="导出配置" Width="106" Click="ExportBtn_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="文字 (Text)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="文字对齐" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="键帽内字符与图标的九宫格对齐位置" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <controls:AlignmentGridControl Grid.Column="1" x:Name="KcTextAlignGrid" AllowCenter="True"/>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="字体大小" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="KcFontSizeSlider" Width="168" Minimum="12" Maximum="96" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Keycap_SliderChanged"/>
+                                    <TextBlock x:Name="KcFontSizeVal" Text="30px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="标签格式 (Variant)" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="KcVariantCombo" Width="220" SelectionChanged="Keycap_Changed">
+                                    <ComboBoxItem Content="完整文本 (Full Text)" Tag="text"/>
+                                    <ComboBoxItem Content="简短文本 (Short Text)" Tag="text-short"/>
+                                    <ComboBoxItem Content="仅图标 (Icon Only)" Tag="icon"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="字母大小写" Style="{StaticResource RowLabel}"/>
+                                <UniformGrid Grid.Column="1" Columns="3" Width="220">
+                                    <RadioButton x:Name="KcCapUpper" Style="{StaticResource SegRadio}" Content="AA" GroupName="KcCaps" Margin="0,0,2,0" Checked="KcCaps_Changed"/>
+                                    <RadioButton x:Name="KcCapCap" Style="{StaticResource SegRadio}" Content="Aa" GroupName="KcCaps" Margin="2,0,2,0" Checked="KcCaps_Changed"/>
+                                    <RadioButton x:Name="KcCapLower" Style="{StaticResource SegRadio}" Content="aa" GroupName="KcCaps" Margin="2,0,0,0" Checked="KcCaps_Changed"/>
+                                </UniformGrid>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="文字颜色" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#111111" Tag="#111111" Click="KcTextColorSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#FFFFFF" Tag="#FFFFFF" Click="KcTextColorSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#FDDB27" Tag="#FDDB27" Click="KcTextColorSwatch_Click"/>
+                                    <TextBox x:Name="KcTextColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                    <Border x:Name="KcTextColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid x:Name="KcModTextColorRow" Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="修饰键文字颜色" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="KcModTextColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                    <Border x:Name="KcModTextColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="布局 (Layout)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="KcShowIconCheck" Content="显示按键图标 (⇧ ⌃ ⌥ ↵)" Margin="0,4" Click="Keycap_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="图标位置" Style="{StaticResource RowLabel}"/>
+                                <UniformGrid Grid.Column="1" Columns="3" Width="220">
+                                    <RadioButton x:Name="KcIconLeft" Style="{StaticResource SegRadio}" Content="左" GroupName="KcIconAlign" Margin="0,0,2,0" Checked="KcIconAlign_Changed"/>
+                                    <RadioButton x:Name="KcIconCenter" Style="{StaticResource SegRadio}" Content="中" GroupName="KcIconAlign" Margin="2,0,2,0" Checked="KcIconAlign_Changed"/>
+                                    <RadioButton x:Name="KcIconRight" Style="{StaticResource SegRadio}" Content="右" GroupName="KcIconAlign" Margin="2,0,0,0" Checked="KcIconAlign_Changed"/>
+                                </UniformGrid>
+                            </Grid>
+                            <CheckBox x:Name="KcShowSymbolCheck" Content="显示数字键副符号 (!@#$)" Margin="0,4" Click="Keycap_Changed"/>
+                            <CheckBox x:Name="KcShowCountCheck" Content="显示连击次数 (×N)" Margin="0,4" Click="Keycap_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="颜色 (Color)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="KcHighlightModCheck" Content="高亮修饰键 (Ctrl / Shift / Alt / Win)" Margin="0,4" Click="Keycap_Changed"/>
+                            <CheckBox x:Name="KcGradientCheck" Content="启用渐变填充" Margin="0,4" Click="Keycap_Changed"/>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="键帽主色 (Primary)" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="KcColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                    <Border x:Name="KcColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="键帽辅色 (Secondary)" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="KcSecondaryColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                    <Border x:Name="KcSecondaryColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel x:Name="KcModColorPanel">
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="修饰键主色" Style="{StaticResource RowLabel}"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBox x:Name="KcModColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                        <Border x:Name="KcModColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="修饰键辅色" Style="{StaticResource RowLabel}"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBox x:Name="KcModSecondaryColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                        <Border x:Name="KcModSecondaryColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="边框 (Border)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="KcBorderEnabledCheck" Content="启用键帽边框" Margin="0,4" Click="Keycap_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="边框宽度" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="KcBorderWidthSlider" Width="168" Minimum="0" Maximum="12" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="Keycap_SliderChanged"/>
+                                    <TextBlock x:Name="KcBorderWidthVal" Text="2.0px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="边框颜色" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="KcBorderColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                    <Border x:Name="KcBorderColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid x:Name="KcModBorderColorRow" Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="修饰键边框颜色" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBox x:Name="KcModBorderColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                    <Border x:Name="KcModBorderColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="圆角半径" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="KcBorderRadiusSlider" Width="168" Minimum="0" Maximum="48" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Keycap_SliderChanged"/>
+                                    <TextBlock x:Name="KcBorderRadiusVal" Text="10px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="分组背景 (Background)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="KcBgEnabledCheck" Content="启用分组背景条" Margin="0,4" Click="Keycap_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="背景材质效果" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="KcBgStyleCombo" Width="220" SelectionChanged="Keycap_Changed">
+                                    <ComboBoxItem Content="纯色底板 (Solid)" Tag="solid"/>
+                                    <ComboBoxItem Content="深色毛玻璃 (Frosted Dark)" Tag="frosted-dark"/>
+                                    <ComboBoxItem Content="浅色冰感毛玻璃 (Frosted Light)" Tag="frosted-light"/>
+                                    <ComboBoxItem Content="霓虹流光边框 (Neon Border)" Tag="neon-border"/>
+                                    <ComboBoxItem Content="极光磨砂 (Aurora)" Tag="aurora"/>
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="背景颜色 (#AARRGGBB)" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#CC18181B" Tag="#CC18181B" Click="KcBgColorSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#99FFFFFF" Tag="#99FFFFFF" Click="KcBgColorSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#AA0F172A" Tag="#AA0F172A" Click="KcBgColorSwatch_Click"/>
+                                    <TextBox x:Name="KcBgColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                    <Border x:Name="KcBgColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 4. Mouse Page -->
+                <StackPanel x:Name="PageMouse" Visibility="Collapsed">
+                    <TextBlock Text="鼠标" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="光标高亮 (Cursor Highlight)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="MouseShowClicksCheck" Content="显示鼠标点击扩散光圈" Margin="0,4" Click="Mouse_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="光圈大小" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="MouseClickSizeSlider" Width="168" Minimum="30" Maximum="300" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="Mouse_SliderChanged"/>
+                                    <TextBlock x:Name="MouseClickSizeVal" Text="120px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="光圈与高亮颜色" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#009DFF" Tag="#009DFF" Click="MouseColorSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#22C55E" Tag="#22C55E" Click="MouseColorSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#F97316" Tag="#F97316" Click="MouseColorSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#A855F7" Tag="#A855F7" Click="MouseColorSwatch_Click"/>
+                                    <TextBox x:Name="MouseClickColorBox" Width="90" LostFocus="MouseColor_LostFocus"/>
+                                    <Border x:Name="MouseClickColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox x:Name="MouseKeepHighlightCheck" Content="常驻显示光标光圈" Margin="0,4" Click="Mouse_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="按键指示器 (Button Indicator)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="MouseShowIndCheck" Content="在光标旁显示鼠标按键/侧键/滚轮指示器" Margin="0,4" Click="Mouse_Changed"/>
+                            <CheckBox x:Name="MouseKeepIndCheck" Content="常驻显示光标旁指示器" Margin="0,4" Click="Mouse_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="指示器大小" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="MouseIndSizeSlider" Width="168" Minimum="20" Maximum="120" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="Mouse_SliderChanged"/>
+                                    <TextBlock x:Name="MouseIndSizeVal" Text="44px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="光标偏移 (Offset)" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="指示器相对鼠标光标中心的 X/Y 偏移" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="X" FontSize="11.5" Foreground="#FF94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox x:Name="MouseOffsetXBox" Width="58" LostFocus="MouseOffset_LostFocus"/>
+                                    <ToggleButton x:Name="MouseOffsetLinkToggle" Style="{StaticResource LinkToggle}" Content="🔗" ToolTip="锁定 X/Y 偏移同步" Click="MouseOffsetLink_Click"/>
+                                    <TextBlock Text="Y" FontSize="11.5" Foreground="#FF94A3B8" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBox x:Name="MouseOffsetYBox" Width="58" LostFocus="MouseOffset_LostFocus"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="事件 (Event)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="拖拽阈值 (Drag Threshold)" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="按下移动超过该距离后显示为 Drag 事件" Style="{StaticResource RowDesc}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="DragThresholdSlider" Width="168" Minimum="10" Maximum="500" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="Mouse_SliderChanged"/>
+                                    <TextBlock x:Name="DragThresholdVal" Text="50px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox x:Name="MouseShowEventsCheck" Content="在键帽流中显示鼠标点击 / 侧键 / 拖拽 / 滚轮事件" Margin="0,4" Click="Mouse_Changed"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 5. Game Keys Page -->
+                <StackPanel x:Name="PageGameKeys" Visibility="Collapsed">
+                    <TextBlock Text="游戏键位" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="显示开关" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="GkEnabledCheck" Content="启用游戏键位悬浮窗" Margin="0,4" Click="GameKeys_Changed"/>
+                            <CheckBox x:Name="GkShowNumberRowCheck" Content="显示功能键与数字行 (Esc / F1–F12 / 1–0 / Backspace)" Margin="0,4" Click="GameKeys_Changed"/>
+                            <CheckBox x:Name="GkShowMouseCheck" Content="显示矢量鼠标轮廓 (LMB / RMB / 滚轮 / 侧键 MB4 / MB5)" Margin="0,4" Click="GameKeys_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="完整 104 键 + 小键盘 + 鼠标侧键 选择器" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" x:Name="GkSelectedCountText" Text="点击任意按键即可显示/隐藏；按住 Ctrl 点击可批量切换同类按键" FontSize="11.5" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <WrapPanel Grid.Column="1">
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="FPS 常用" Padding="9,4" Margin="0,0,5,0" Click="PresetFps_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="动作/RPG" Padding="9,4" Margin="0,0,5,0" Click="PresetActionRpg_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="极简 WASD" Padding="9,4" Margin="0,0,5,0" Click="PresetMinimal_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="方向+小键盘" Padding="9,4" Margin="0,0,5,0" Click="PresetArrowsNumpad_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="全选" Padding="9,4" Margin="0,0,5,0" Click="PresetAll_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="清空" Padding="9,4" Click="PresetClear_Click"/>
+                                </WrapPanel>
+                            </Grid>
+                            <controls:KeyboardPickerControl x:Name="GameKeysPicker" UseFilterMouseKeys="False" Height="225"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="位置与外观" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="悬浮窗对齐位置" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="也可直接进入拖动模式自由摆放" Style="{StaticResource RowDesc}"/>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Style="{StaticResource ActionBtn}" Content="拖动游戏键位位置" Tag="gamekeys" Click="EditPositionBtn_Click" Margin="0,0,8,0"/>
+                                        <Button Style="{StaticResource SecondaryBtn}" Content="重置到右下角" Click="GkResetPos_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                                <controls:AlignmentGridControl Grid.Column="1" x:Name="GkAlignGrid" AllowCenter="True"/>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="水平边距 X" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GkMarginXSlider" Width="168" Minimum="0" Maximum="600" ValueChanged="GameKeys_SliderChanged"/>
+                                    <TextBlock x:Name="GkMarginXVal" Text="20px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="垂直边距 Y" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GkMarginYSlider" Width="168" Minimum="0" Maximum="400" ValueChanged="GameKeys_SliderChanged"/>
+                                    <TextBlock x:Name="GkMarginYVal" Text="20px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="缩放比例" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GkScaleSlider" Width="168" Minimum="0.5" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="GameKeys_SliderChanged"/>
+                                    <TextBlock x:Name="GkScaleVal" Text="1.00x" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="不透明度" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GkOpacitySlider" Width="168" Minimum="0.2" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="GameKeys_SliderChanged"/>
+                                    <TextBlock x:Name="GkOpacityVal" Text="88%" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="外观主题" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="GkThemeCombo" Width="220" SelectionChanged="GameKeys_Changed">
+                                    <ComboBoxItem Content="深色毛玻璃" Tag="dark"/>
+                                    <ComboBoxItem Content="浅色毛玻璃" Tag="light"/>
+                                    <ComboBoxItem Content="通透磨砂毛玻璃 (Glass)" Tag="glass"/>
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="高亮主题色" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#3A86FF" Tag="#3A86FF" Click="GkSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#22C55E" Tag="#22C55E" Click="GkSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#A855F7" Tag="#A855F7" Click="GkSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#F97316" Tag="#F97316" Click="GkSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#EC4899" Tag="#EC4899" Click="GkSwatch_Click"/>
+                                    <TextBox x:Name="GkAccentBox" Width="90" LostFocus="GameKeys_AccentLostFocus"/>
+                                    <Border x:Name="GkAccentChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox x:Name="GkAutoHideCheck" Content="键鼠空闲时自动淡出隐藏" Margin="0,6,0,4" Click="GameKeys_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="空闲等待时间" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GkIdleSecSlider" Width="168" Minimum="1" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="GameKeys_SliderChanged"/>
+                                    <TextBlock x:Name="GkIdleSecVal" Text="5s" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 6. Gamepad Page -->
+                <StackPanel x:Name="PageGamepad" Visibility="Collapsed">
+                    <TextBlock Text="手柄" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="已连接设备" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" x:Name="ConnectedControllersText" Text="未检测到手柄" FontSize="12.5" Foreground="#FFCBD5E1" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" x:Name="TestGamepadBtn" Style="{StaticResource ActionBtn}" Content="测试模拟 3 秒" Click="TestGamepadBtn_Click" Margin="12,0,0,0"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="功能与多手柄" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="GpEnabledCheck" Content="启用手柄支持（XInput + RawInput HID 全兼容）" Margin="0,4" Click="Gamepad_Changed"/>
+                            <CheckBox x:Name="GpShowOverlayCheck" Content="显示手柄轮廓悬浮窗" Margin="0,4" Click="Gamepad_Changed"/>
+                            <CheckBox x:Name="GpShowInStreamCheck" Content="同时在桌面键帽流中显示手柄按键" Margin="0,4" Click="Gamepad_Changed"/>
+                            <CheckBox x:Name="GpFaceColorsCheck" Content="使用平台经典 ABXY / ◯✕△□ 色彩" Margin="0,4" Click="Gamepad_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="多手柄模式" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="GpMultiModeCombo" Width="220" SelectionChanged="Gamepad_Changed">
+                                    <ComboBoxItem Content="自动跟随最后活动手柄" Tag="auto-active"/>
+                                    <ComboBoxItem Content="同时显示所有已连接手柄" Tag="show-all"/>
+                                    <ComboBoxItem Content="仅显示指定槽位" Tag="specific-slot"/>
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="指定手柄槽位" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="GpSlotCombo" Width="220" SelectionChanged="Gamepad_Changed">
+                                    <ComboBoxItem Content="P1" Tag="0"/>
+                                    <ComboBoxItem Content="P2" Tag="1"/>
+                                    <ComboBoxItem Content="P3" Tag="2"/>
+                                    <ComboBoxItem Content="P4" Tag="3"/>
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="按键标识布局" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="GpLayoutCombo" Width="220" SelectionChanged="Gamepad_Changed">
+                                    <ComboBoxItem Content="自动识别 (Auto)" Tag="auto"/>
+                                    <ComboBoxItem Content="Xbox (A/B/X/Y)" Tag="xbox"/>
+                                    <ComboBoxItem Content="PlayStation (×/○/□/△)" Tag="playstation"/>
+                                    <ComboBoxItem Content="Switch (B/A/Y/X)" Tag="switch"/>
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="位置、外观与灵敏度" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="手柄轮廓对齐位置" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock Text="无手柄连接时自动隐藏手柄轮廓" Style="{StaticResource RowDesc}"/>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Style="{StaticResource ActionBtn}" Content="拖动手柄位置" Tag="gamepad" Click="EditPositionBtn_Click" Margin="0,0,8,0"/>
+                                        <Button Style="{StaticResource SecondaryBtn}" Content="重置到右下角" Click="GpResetPos_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                                <controls:AlignmentGridControl Grid.Column="1" x:Name="GpAlignGrid" AllowCenter="True"/>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="水平边距 X" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GpMarginXSlider" Width="168" Minimum="0" Maximum="600" ValueChanged="Gamepad_SliderChanged"/>
+                                    <TextBlock x:Name="GpMarginXVal" Text="20px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="垂直边距 Y" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GpMarginYSlider" Width="168" Minimum="0" Maximum="400" ValueChanged="Gamepad_SliderChanged"/>
+                                    <TextBlock x:Name="GpMarginYVal" Text="20px" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="缩放比例" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GpScaleSlider" Width="168" Minimum="0.5" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="Gamepad_SliderChanged"/>
+                                    <TextBlock x:Name="GpScaleVal" Text="1.00x" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="不透明度" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GpOpacitySlider" Width="168" Minimum="0.2" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="Gamepad_SliderChanged"/>
+                                    <TextBlock x:Name="GpOpacityVal" Text="92%" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="摇杆死区" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GpDeadzoneSlider" Width="168" Minimum="0.05" Maximum="0.45" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="Gamepad_SliderChanged"/>
+                                    <TextBlock x:Name="GpDeadzoneVal" Text="15%" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="扳机阈值" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GpTriggerSlider" Width="168" Minimum="0.05" Maximum="0.90" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="Gamepad_SliderChanged"/>
+                                    <TextBlock x:Name="GpTriggerVal" Text="25%" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="外观主题" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="GpThemeCombo" Width="220" SelectionChanged="Gamepad_Changed">
+                                    <ComboBoxItem Content="深色轮廓" Tag="dark"/>
+                                    <ComboBoxItem Content="浅色轮廓" Tag="light"/>
+                                    <ComboBoxItem Content="通透磨砂毛玻璃 (Glass)" Tag="glass"/>
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="高亮主题色" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#3A86FF" Tag="#3A86FF" Click="GpSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#22C55E" Tag="#22C55E" Click="GpSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#A855F7" Tag="#A855F7" Click="GpSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#F97316" Tag="#F97316" Click="GpSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#EC4899" Tag="#EC4899" Click="GpSwatch_Click"/>
+                                    <TextBox x:Name="GpAccentBox" Width="90" LostFocus="Gamepad_AccentLostFocus"/>
+                                    <Border x:Name="GpAccentChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox x:Name="GpAutoHideCheck" Content="手柄空闲时自动淡出隐藏" Margin="0,6,0,4" Click="Gamepad_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="空闲等待时间" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="GpIdleSecSlider" Width="168" Minimum="1" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Gamepad_SliderChanged"/>
+                                    <TextBlock x:Name="GpIdleSecVal" Text="5s" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 6.5. Broadcast / OBS / Cartoon Mascot Page -->
+                <StackPanel x:Name="PageBroadcast" Visibility="Collapsed">
+                    <TextBlock Text="直播与卡通" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="卡通人物敲键盘 (Bongo Cat)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}" Padding="16,14">
+                        <Grid>
+                            <TextBlock Text="实时预览" FontSize="11" FontWeight="SemiBold" Foreground="#FF64748B" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                            <controls:MascotOverlayControl x:Name="MascotPreview" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,4,0,0"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <Button x:Name="MascotSimBtn" Style="{StaticResource SecondaryBtn}" Content="模拟敲击" Margin="0,0,6,0" Click="MascotSimBtn_Click"/>
+                                <Button Style="{StaticResource SecondaryBtn}" Content="拖动卡通位置" Tag="mascot" Margin="0,0,6,0" Click="EditPositionBtn_Click"/>
+                                <Button Style="{StaticResource SecondaryBtn}" Content="重置位置" Click="MascotResetPos_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="MascotEnabledCheck" Content="启用桌面卡通人物悬浮窗（敲键盘 / 移鼠标 / 举手柄）" Margin="0,4" Click="Mascot_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="角色外观主题" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="MascotThemeCombo" Width="220" SelectionChanged="Mascot_Changed">
+                                    <ComboBoxItem Content="经典白猫 (Classic Cat)" Tag="classic-cat"/>
+                                    <ComboBoxItem Content="赛博黑猫 (Cyber Cat)" Tag="cyber-cat"/>
+                                    <ComboBoxItem Content="元气柴犬 (Shiba Inu)" Tag="shiba"/>
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="缩放比例" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="MascotScaleSlider" Width="168" Minimum="0.5" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="Mascot_SliderChanged"/>
+                                    <TextBlock x:Name="MascotScaleVal" Text="1.00x" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="不透明度" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="MascotOpacitySlider" Width="168" Minimum="0.2" Maximum="1.0" TickFrequency="0.02" IsSnapToTickEnabled="True" ValueChanged="Mascot_SliderChanged"/>
+                                    <TextBlock x:Name="MascotOpacityVal" Text="96%" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="强调色（键区/耳机/徽章）" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#3A86FF" Tag="#3A86FF" Click="MascotSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#FF7AA2" Tag="#FF7AA2" Click="MascotSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#22C55E" Tag="#22C55E" Click="MascotSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#A855F7" Tag="#A855F7" Click="MascotSwatch_Click"/>
+                                    <Button Style="{StaticResource SwatchBtn}" Background="#F97316" Tag="#F97316" Click="MascotSwatch_Click"/>
+                                    <TextBox x:Name="MascotAccentBox" Width="90" LostFocus="Mascot_AccentLostFocus"/>
+                                    <Border x:Name="MascotAccentChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox x:Name="MascotFollowMouseCheck" Content="右手跟随鼠标在鼠标垫上移动" Margin="0,6,0,2" Click="Mascot_Changed"/>
+                            <CheckBox x:Name="MascotGamepadPoseCheck" Content="使用手柄时自动切换为举手柄姿势" Margin="0,4,0,2" Click="Mascot_Changed"/>
+                            <CheckBox x:Name="MascotShowBadgeCheck" Content="底部显示当前按键徽章" Margin="0,4,0,2" Click="Mascot_Changed"/>
+                            <CheckBox x:Name="MascotAutoHideCheck" Content="空闲时自动淡出隐藏" Margin="0,4,0,4" Click="Mascot_Changed"/>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="空闲等待时间" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="MascotIdleSecSlider" Width="168" Minimum="1" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Mascot_SliderChanged"/>
+                                    <TextBlock x:Name="MascotIdleSecVal" Text="5s" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,8,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="自定义 PNG 立绘" Style="{StaticResource RowLabel}"/>
+                                </StackPanel>
+                                <TextBox Grid.Column="1" x:Name="MascotSpriteDirBox" Margin="0,0,8,0" IsReadOnly="True"/>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="选择文件夹" Margin="0,0,6,0" Click="MascotPickSpriteDir_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="清除" Click="MascotClearSpriteDir_Click"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="可选：放入 idle.png / left.png / right.png / both.png / mouse.png / mouse_left.png / mouse_right.png / gamepad.png 即可替换为任意自定义 Vtuber 形象。" Style="{StaticResource RowDesc}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="OBS 浏览器源 (Browser Source)" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="ObsEnabledCheck" Content="启用本地 OBS 浏览器源服务（仅本机 127.0.0.1，纯透明背景，无需管理员）" Margin="0,4" Click="Obs_Changed"/>
+                            <CheckBox x:Name="ObsHideDesktopCheck" Content="OBS 已连接时自动隐藏桌面悬浮窗（仅在 OBS 直播画面中显示）" Margin="0,4" Click="Obs_Changed"/>
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="本地服务端口" Style="{StaticResource RowLabel}"/>
+                                    <TextBlock x:Name="ObsStatusText" Text="○ 未启用" FontSize="11.5" Foreground="#FF64748B" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <TextBox x:Name="ObsPortBox" Width="100" Margin="0,0,8,0"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="应用端口" Margin="0,0,6,0" Click="ObsApplyPort_Click"/>
+                                    <Button Style="{StaticResource SecondaryBtn}" Content="打开控制台" Click="ObsOpenDashboard_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,8,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="148"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="卡通人物 (320×240)" FontSize="12" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <TextBox Grid.Column="1" x:Name="ObsUrlBongoBox" IsReadOnly="True" Margin="0,0,8,0"/>
+                                <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="复制" Width="72" Tag="bongo" Click="ObsCopyUrl_Click"/>
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="148"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="游戏键位 (480×240)" FontSize="12" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <TextBox Grid.Column="1" x:Name="ObsUrlKeysBox" IsReadOnly="True" Margin="0,0,8,0"/>
+                                <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="复制" Width="72" Tag="keys" Click="ObsCopyUrl_Click"/>
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="148"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="手柄轮廓 (360×240)" FontSize="12" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <TextBox Grid.Column="1" x:Name="ObsUrlGamepadBox" IsReadOnly="True" Margin="0,0,8,0"/>
+                                <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="复制" Width="72" Tag="gamepad" Click="ObsCopyUrl_Click"/>
+                            </Grid>
+                            <Grid Margin="0,4,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="148"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="键帽弹幕 (640×140)" FontSize="12" Foreground="#FF94A3B8" VerticalAlignment="Center"/>
+                                <TextBox Grid.Column="1" x:Name="ObsUrlKeycapsBox" IsReadOnly="True" Margin="0,0,8,0"/>
+                                <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="复制" Width="72" Tag="keycaps" Click="ObsCopyUrl_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 7. Telemetry / Statistics Page -->
+                <StackPanel x:Name="PageTelemetry" Visibility="Collapsed">
+                    <TextBlock Text="数据统计" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="本地数据库与自动清理" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="TelEnabledCheck" Content="启用按键按住时长与间隔记录（仅本地保存，不联网）" Margin="0,4" Click="Telemetry_Changed"/>
+                            <UniformGrid Columns="3" Margin="0,6,0,6">
+                                <CheckBox x:Name="TelRecordKbCheck" Content="记录键盘" Margin="0,2,10,2" Click="Telemetry_Changed"/>
+                                <CheckBox x:Name="TelRecordMsCheck" Content="记录鼠标" Margin="0,2,10,2" Click="Telemetry_Changed"/>
+                                <CheckBox x:Name="TelRecordGpCheck" Content="记录手柄" Margin="0,2,0,2" Click="Telemetry_Changed"/>
+                            </UniformGrid>
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="自动保留天数" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="TelRetentionSlider" Width="168" Minimum="1" Maximum="90" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Telemetry_SliderChanged"/>
+                                    <TextBlock x:Name="TelRetentionVal" Text="7天" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="最大保留记录数" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="TelMaxRecordsSlider" Width="168" Minimum="1000" Maximum="100000" TickFrequency="1000" IsSnapToTickEnabled="True" ValueChanged="Telemetry_SliderChanged"/>
+                                    <TextBlock x:Name="TelMaxRecordsVal" Text="20000" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="数据库体积上限" Style="{StaticResource RowLabel}"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Slider x:Name="TelMaxMbSlider" Width="168" Minimum="1" Maximum="50" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Telemetry_SliderChanged"/>
+                                    <TextBlock x:Name="TelMaxMbVal" Text="5 MB" Style="{StaticResource SliderVal}"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock x:Name="TelStorageInfoText" Text="已存储 0 条记录 · 0 KB" FontSize="11.5" Foreground="#FF64748B" Margin="0,6,0,8" TextWrapping="Wrap"/>
+                            <WrapPanel>
+                                <Button Style="{StaticResource ActionBtn}" Content="刷新数据" Margin="0,0,8,0" Click="TelRefresh_Click"/>
+                                <Button Style="{StaticResource SecondaryBtn}" Content="导出 CSV" Margin="0,0,8,0" Click="TelExportCsv_Click"/>
+                                <Button Style="{StaticResource SecondaryBtn}" Content="立即清理过期" Margin="0,0,8,0" Click="TelPrune_Click"/>
+                                <Button Style="{StaticResource SecondaryBtn}" Content="打开目录" Margin="0,0,8,0" Click="TelOpenFolder_Click"/>
+                                <Button Style="{StaticResource SecondaryBtn}" Content="清空全部" Foreground="#FFF87171" Click="TelClear_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="按应用筛选与测量摘要" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="应用筛选" Style="{StaticResource RowLabel}"/>
+                                <ComboBox Grid.Column="1" x:Name="TelAppFilterCombo" Width="220" SelectionChanged="TelFilter_Changed"/>
+                            </Grid>
+                            <Grid Margin="0,6,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="按键关键字筛选（如 KeyW / Left / South）" Style="{StaticResource RowLabel}"/>
+                                <TextBox Grid.Column="1" x:Name="TelKeyFilterBox" Width="220" TextChanged="TelKeyFilter_Changed"/>
+                            </Grid>
+                            <UniformGrid Columns="4">
+                                <Border Background="#FF0E1119" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10,9" Margin="0,0,6,0">
+                                    <StackPanel>
+                                        <TextBlock Text="匹配记录数" FontSize="11" Foreground="#FF64748B"/>
+                                        <TextBlock x:Name="TelStatCount" Text="0" FontSize="18" FontWeight="Bold" Foreground="#FFF1F5F9" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="#FF0E1119" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10,9" Margin="3,0,3,0">
+                                    <StackPanel>
+                                        <TextBlock Text="平均按住时长" FontSize="11" Foreground="#FF64748B"/>
+                                        <TextBlock x:Name="TelStatAvgHold" Text="0 ms" FontSize="18" FontWeight="Bold" Foreground="#FF60A5FA" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="#FF0E1119" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10,9" Margin="3,0,3,0">
+                                    <StackPanel>
+                                        <TextBlock Text="平均点击间隔" FontSize="11" Foreground="#FF64748B"/>
+                                        <TextBlock x:Name="TelStatAvgInterval" Text="0 ms" FontSize="18" FontWeight="Bold" Foreground="#FF4ADE80" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="#FF0E1119" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10,9" Margin="6,0,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="P95 点击间隔" FontSize="11" Foreground="#FF64748B"/>
+                                        <TextBlock x:Name="TelStatP95Interval" Text="0 ms" FontSize="18" FontWeight="Bold" Foreground="#FFFBBF24" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="最近点击记录（最多显示 300 条，间隔统计忽略超过 10s 的挂机停顿）" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}" Padding="8">
+                        <ListView x:Name="TelListView"
+                                  Height="250"
+                                  Background="#FF0E1119"
+                                  Foreground="#FFE2E8F0"
+                                  BorderThickness="0"
+                                  FontFamily="Consolas, Segoe UI Variable Text, Microsoft YaHei UI"
+                                  FontSize="11.5">
+                            <ListView.Resources>
+                                <Style TargetType="GridViewColumnHeader">
+                                    <Setter Property="Background" Value="#FF1A2030"/>
+                                    <Setter Property="Foreground" Value="#FF94A3B8"/>
+                                    <Setter Property="BorderBrush" Value="#1FFFFFFF"/>
+                                    <Setter Property="BorderThickness" Value="0,0,1,1"/>
+                                    <Setter Property="Padding" Value="8,5"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                                </Style>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Foreground" Value="#FFE2E8F0"/>
+                                    <Setter Property="Padding" Value="2,3"/>
+                                    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                                    <Setter Property="BorderBrush" Value="#10FFFFFF"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#1E3B82F6"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="#333B82F6"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListView.Resources>
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="时间" Width="96" DisplayMemberBinding="{Binding TimeText}"/>
+                                    <GridViewColumn Header="应用" Width="125" DisplayMemberBinding="{Binding AppName}"/>
+                                    <GridViewColumn Header="设备" Width="74" DisplayMemberBinding="{Binding Device}"/>
+                                    <GridViewColumn Header="按键" Width="100" DisplayMemberBinding="{Binding KeyName}"/>
+                                    <GridViewColumn Header="按住(ms)" Width="82" DisplayMemberBinding="{Binding HoldText}"/>
+                                    <GridViewColumn Header="间隔(ms)" Width="82" DisplayMemberBinding="{Binding IntervalAnyText}"/>
+                                    <GridViewColumn Header="同键间隔(ms)" Width="94" DisplayMemberBinding="{Binding IntervalSameText}"/>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </Border>
+                </StackPanel>
+
+                <!-- 8. About Page -->
+                <StackPanel x:Name="PageAbout" Visibility="Collapsed">
+                    <TextBlock Text="关于" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+                    <Border Style="{StaticResource CardStyle}" Padding="20,18">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <Border Width="48" Height="48" CornerRadius="12" Background="#FF1B2336" BorderBrush="#28FFFFFF" BorderThickness="1" Margin="0,0,14,0">
+                                    <Image Source="/Assets/app-logo.png" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Keyviz Native" FontSize="18" FontWeight="Bold"/>
+                                    <TextBlock Text="v2.1.2-native · 纯 C# (.NET 8 WPF) · 无 Rust / 无 WebView2" FontSize="12" Foreground="#FF94A3B8" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Text="基于 mulaRahul/keyviz (GPL-3.0) 原生重构，完整保留原版设置与桌面可视化，并新增 Sunshine/Moonlight 游戏键位、矢量鼠标与多手柄支持。" FontSize="12.5" Foreground="#FFCBD5E1" TextWrapping="Wrap"/>
+                            <Border Background="#FF0E1119" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,14,0,0">
+                                <TextBlock x:Name="MemoryText" FontFamily="Consolas, Segoe UI" FontSize="12.5" Foreground="#FF4ADE80"/>
+                            </Border>
+                            <Border Background="#FF0E1119" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,10,0,0">
+                                <TextBlock x:Name="PathsText" FontFamily="Consolas, Segoe UI" FontSize="11.5" Foreground="#FF94A3B8" TextWrapping="Wrap"/>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</Window>

@@ -1,0 +1,70 @@
+<Window x:Class="Keyviz.Windows.KeycapStreamWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Keyviz Keycap Stream"
+        AllowsTransparency="True"
+        WindowStyle="None"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Focusable="False"
+        ShowActivated="False"
+        SizeToContent="Manual"
+        Width="120"
+        Height="64">
+    <Border x:Name="EditBorder"
+            BorderThickness="0"
+            CornerRadius="12"
+            Background="Transparent"
+            PreviewMouseLeftButtonDown="Draggable_MouseDown">
+        <StackPanel>
+            <Border x:Name="EditBar"
+                    Visibility="Collapsed"
+                    Background="#CC3A86FF"
+                    CornerRadius="6"
+                    Padding="8,3"
+                    Margin="10,6,10,0"
+                    Cursor="SizeAll">
+                <Grid>
+                    <TextBlock Text="⠿ 拖动键帽流位置"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="White"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="LockBtn"
+                                Content="✓"
+                                Width="18"
+                                Height="18"
+                                FontSize="10"
+                                Padding="0"
+                                Margin="0,0,4,0"
+                                Background="#CC22C55E"
+                                Foreground="White"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                ToolTip="锁定位置 (Esc / Shift+F9)"
+                                Click="LockBtn_Click"/>
+                        <Button x:Name="ResetPosBtn"
+                                Content="重置"
+                                FontSize="10"
+                                Padding="6,1"
+                                Background="#55000000"
+                                Foreground="White"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Click="ResetPosBtn_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <StackPanel x:Name="KeycapStreamHost"
+                        Margin="10"
+                        IsHitTestVisible="False"
+                        SnapsToDevicePixels="True"
+                        UseLayoutRounding="True"/>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,0 +1,115 @@
+<UserControl x:Class="Keyviz.Controls.KeycapControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <Grid>
+        <!-- Outer impact ripple ring (effect: ripple) -->
+        <Border x:Name="RippleRing"
+                IsHitTestVisible="False"
+                Opacity="0"
+                BorderThickness="2"
+                CornerRadius="10"
+                RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="RippleScale" ScaleX="1" ScaleY="1"/>
+            </Border.RenderTransform>
+        </Border>
+
+        <!-- Outer sculpted shell -->
+        <Border x:Name="OuterShell" CornerRadius="10" Margin="0" RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="PulseScale" ScaleX="1" ScaleY="1"/>
+                    <TranslateTransform x:Name="PressOffset" X="0" Y="0"/>
+                </TransformGroup>
+            </Border.RenderTransform>
+            <Border x:Name="InnerFace" CornerRadius="8">
+                <Grid>
+                    <!-- Subtle frosted micro-grain texture (glass style) -->
+                    <Border x:Name="GlassGrainLayer"
+                            CornerRadius="8"
+                            IsHitTestVisible="False"
+                            Visibility="Collapsed"/>
+
+                    <!-- Top specular gloss reflection (glass & capsule styles) -->
+                    <Border x:Name="GlassSheen"
+                            CornerRadius="8"
+                            IsHitTestVisible="False"
+                            Visibility="Collapsed"/>
+
+                    <!-- Main keycap content -->
+                    <Grid x:Name="ContentGrid" Margin="12,6">
+                        <!-- Secondary symbol (top-left) -->
+                        <TextBlock x:Name="SymbolText"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Top"
+                                   FontSize="10"
+                                   Opacity="0.65"
+                                   Margin="0,-2,0,0"
+                                   Visibility="Collapsed"/>
+                        <!-- Main label/glyph -->
+                        <StackPanel x:Name="LabelStack"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center">
+                            <Viewbox x:Name="IconBox"
+                                     Stretch="Uniform"
+                                     VerticalAlignment="Center"
+                                     HorizontalAlignment="Center"
+                                     Margin="0,0,6,0"
+                                     Visibility="Collapsed"/>
+                            <TextBlock x:Name="LabelText"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Diagonal glass shimmer sweep (effect: shimmer), clipped to rounded inner face -->
+                    <Grid x:Name="ShimmerClipHost" IsHitTestVisible="False">
+                        <Border x:Name="ShimmerBand"
+                                Width="30"
+                                HorizontalAlignment="Left"
+                                IsHitTestVisible="False"
+                                Opacity="0">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#00FFFFFF" Offset="0"/>
+                                    <GradientStop Color="#88FFFFFF" Offset="0.5"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.RenderTransform>
+                                <TransformGroup>
+                                    <SkewTransform AngleX="-22"/>
+                                    <TranslateTransform x:Name="ShimmerTranslate" X="-45"/>
+                                </TransformGroup>
+                            </Border.RenderTransform>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Border>
+
+        <!-- Press count badge -->
+        <Border x:Name="CountBadge"
+                Background="#EF4444"
+                CornerRadius="8"
+                Padding="5,1"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,-6,-6,0"
+                RenderTransformOrigin="0.5,0.5"
+                Visibility="Collapsed">
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="BadgeScale" ScaleX="1" ScaleY="1"/>
+            </Border.RenderTransform>
+            <TextBlock x:Name="CountText"
+                       Foreground="White"
+                       FontSize="10"
+                       FontWeight="Bold"/>
+        </Border>
+    </Grid>
+</UserControl>

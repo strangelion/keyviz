@@ -1,93 +1,64 @@
-# [Keyviz](https://keyviz.org)
+# Keyviz Native (C# .NET 8 WPF)
 
-<div>
-   <img src="https://img.shields.io/github/v/release/mulaRahul/keyviz?style=flat-square" alt="Releases">
-   <img src="https://img.shields.io/github/downloads/mulaRahul/keyviz/total?style=flat-square" alt="Downloads">
-   <img src="https://img.shields.io/github/stars/mulaRahul/keyviz?style=flat-square" alt="Stars">
-   <img src="https://img.shields.io/github/license/mulaRahul/keyviz?style=flat-square" alt="License">
-   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey?style=flat-square" alt="Platform Support">
-</div>
+基于 [`mulaRahul/keyviz`](https://github.com/mulaRahul/keyviz)（GPL-3.0）克隆并重构的纯原生 Windows 桌面端版本。
 
-Keyviz is a **free and open-source** tool that visualizes your keypresses and mouse actions in real-time. Let your audience know what handy shortcuts you're pressing during tutorials, presentations, collaborations, or whenever you need.
+- **移除 Rust 与 WebView2**：纯原生 C# / .NET 8 WPF + Win32 P/Invoke（零外部 NuGet 依赖），内存占用显著低于 Tauri/WebView2 版本。
+- **游戏常用键位悬浮面板**（默认右下角）：常驻高亮 `ESC` / `1-4` / `TAB` / `QWER` / `Shift` / `ASDF` / `Ctrl` / `Space` / `Alt` 及 `LMB` / `RMB` / 滚轮。
+- **多手柄适配与轮廓图示**（默认右下角）：
+  - **XInput 120Hz 轮询**（Slots 0–3）：兼容 Xbox 手柄与 **Sunshine ViGEm 虚拟 Xbox 360 手柄**。
+  - **RawInput HID 监听**（自动通过 `IG_` 路径去重，不重复计数）：兼容 **DualSense / DualShock 4（含 ViGEm DS4）**、**Switch Pro** 与通用 DirectInput 手柄。
+  - **三种多手柄模式**：自动切换当前活动手柄 / 同时显示全部已连接手柄（最多 4 个）/ 仅显示指定槽位。
+  - 支持 **Xbox / PlayStation / Switch** 键位图标与颜色切换、摇杆死区、扳机阈值与模拟测试。
+- **可拖动调整位置 & 一键关闭**：
+  - 按 `Shift + F9`（或托盘菜单「拖动调整位置」/ 设置页按钮）进入拖动模式，直接拖动「游戏键位」与「手柄轮廓」到任意位置，点击面板右上角 **`✕`** 可快速关闭/隐藏，按 `Esc` 或 `Shift + F9` 锁定位置并恢复鼠标穿透。
+- **经典 Keyviz 键帽流与鼠标可视化**：保留 4 种键帽风格（极简 / 笔记本 / 矮轴 / PBT）、修饰键高亮、连击计数、鼠标点击光圈与光标按键指示器。
 
-## ⌨️ Keypress & 🖱️ Mouse Actions
-Along with normal keys, you can also visualize mouse actions like <kbd>Cmd</kbd> + <kbd>Click</kbd>, <kbd>Alt</kbd> + <kbd>Drag</kbd>, etc.
+## Sunshine / Moonlight 串流联动
 
-<img src="previews/visualization.png" alt="Keystroke Visualization" width="450">
+本程序**不启用**防截屏保护（`WDA_EXCLUDEFROMCAPTURE`），Sunshine 可直接捕获并推流到 Moonlight：
 
-Display mouse clicks and scroll wheel movements alongside your cursor.
+1. 游戏建议使用 **无边框窗口**（Borderless Windowed）模式。
+2. 在 Sunshine 应用配置中填入：
+   - **Do Command（启动时自动开启）**：`"<安装目录>\Keyviz.exe"`
+   - **Undo Command（串流结束自动退出）**：`"<安装目录>\Keyviz.exe" --quit`
+   （设置页「通用」内提供一键复制按钮。）
 
-<img src="previews/mouse-indicator.gif" alt="Mouse Indicator" width="450">
+### 支持的命令行参数（单实例 IPC）
+- `--settings`：打开设置窗口
+- `--edit-pos`：切换拖动调整位置模式
+- `--toggle`：暂停 / 恢复输入监听
+- `--quit` / `--close`：通知正在运行的实例优雅退出
 
-</br>
+## 常用快捷键与托盘
+- `Shift + F10`：暂停 / 恢复输入可视化
+- `Shift + F9`：进入 / 锁定面板拖动调整模式（`Esc` 也可退出）
+- 系统托盘左键 / 双击：打开设置窗口；右键：开关游戏键位、开关手柄轮廓、拖动调整位置、退出。
 
-## ⚙️ Full Customization
-Don't settle for defaults. Every aspect of the visualization is under your control:
-- **Styling:** Change colors (modifier vs. regular keys), size, layout, border, and background.
-- **Filtering:** Control which keys are shown using hotkey or custom filters.
-- **History:** Keep a visual trail of your recent inputs.
-- **Position:** Move the visualization to any part of your screen.
-- **Animations:** Customize how inputs appear and disappear with preset entry and exit animations.
+## 构建与运行
 
-</br>
+需要 **.NET 8 SDK**（或更高版本，如 .NET 10 SDK，需包含 Windows Desktop 组件）：
 
-<img src="previews/settings.png" alt="Settings Panel" width="600">
+```powershell
+# 构建 Release
+dotnet build Keyviz.sln -c Release
 
-</br>
+# 运行单元测试
+dotnet run --project tests\Keyviz.Tests\Keyviz.Tests.csproj -c Release
 
-## 📥 Installation
+# 启动已签名的发布版本
+.\dist\Keyviz.exe
+```
 
-### Windows & macOS
-You can download the latest version of Keyviz from the **[GitHub Releases](https://github.com/mulaRahul/keyviz/releases)** page.
+## 代码签名与本地信任
 
-*   **Windows:** Download the `.msi` installer, run it, and follow the steps.
-*   **macOS:** Download the `.dmg`. 
-    **Note:** Keyviz requires **Input Monitoring** and **Accessibility** permissions. Enable them here:
-    `Settings > Privacy & Security > Input Monitoring & Accessibility`
+本仓库提供了自签名 Windows Authenticode 代码签名脚本（私钥仅保存在当前用户的 Windows 证书存储 `Cert:\CurrentUser\My` 中，不会写入仓库）：
 
-    **"keyviz.app is damaged and can't be opened" ([#420](https://github.com/mulaRahul/keyviz/issues/420)):** This is a Gatekeeper warning, not an actual corrupted download — it appears because the release isn't notarized by Apple. Move Keyviz into `/Applications` first, then clear the quarantine attribute in Terminal:
-    ```bash
-    xattr -cr /Applications/keyviz.app
-    ```
+- **发布并签名**：`powershell -ExecutionPolicy Bypass -File .\scripts\sign-release.ps1`
+  - 自动创建/复用 `CN=Keyviz Native Local Dev` 自签名代码签名证书（5 年有效期，SHA-256）
+  - 导出公钥证书到 `certs\KeyvizNative.cer`（不含私钥）
+  - 发布到 `dist\Keyviz.exe` 并使用 `signtool.exe` 签名（同时签名 `dist\` 与 `bin\Release\` 下的 `.exe`/`.dll`）
+- **让当前用户信任该签名**（可选，会弹出 Windows 确认对话框）：
+  `powershell -ExecutionPolicy Bypass -File .\scripts\trust-cert.ps1`
 
-### Linux (x11)
-Keyviz is compatible with Linux using the X11 protocol. Currently, you can try it out by following the build instructions below.
-
-</br>
-
-## 🛠️ Build Instructions
-
-If you want to contribute or build the latest features from the source, ensure you have [Node.js](https://nodejs.org/) and [Tauri](https://v2.tauri.app/start) set up on your system.
-
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/mulaRahul/keyviz.git
-    cd keyviz
-    ```
-
-2.  **Install dependencies:**
-    ```bash
-    npm install
-    ```
-
-3.  **Build the executable:**
-    ```bash
-    npx tauri build
-    ```
-
-<br/>
-
-
-## 💖 Support the Project
-
-*   **Star the Repo:** It helps others discover the project!
-*   **GitHub Sponsors:** [Sponsor @mularahul](https://github.com/sponsors/mulaRahul)
-*   **Keyviz Pro:** Get access to exclusive features while supporting the development of this open-source project.
-
-👉 **[Upgrade to Pro at keyviz.org/pro](https://keyviz.org/pro)**
-
-</br>
-
----
-
-  Built with 🦀 and ❤️ using <a href="https://v2.tauri.app/">Tauri</a>.
+## 开源协议
+本项目遵循与上游 `mulaRahul/keyviz` 相同的 **GPL-3.0** 协议（见 [LICENSE](./LICENSE)）。

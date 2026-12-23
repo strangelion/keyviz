@@ -1,0 +1,1374 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using Forms = System.Windows.Forms;
+using Keyviz.Controls;
+using Keyviz.Helpers;
+using Keyviz.Models;
+using Keyviz.Native;
+using Keyviz.Services;
+using Keyviz.Windows;
+
+namespace Keyviz.Tests
+{
+    internal static class Program
+    {
+        private static int _passed;
+        private static int _failed;
+
+        private static int Main()
+        {
+            Run("XInput radial deadzone zeroes small noise", TestRadialDeadzoneInside);
+            Run("XInput radial deadzone smoothly rescales outside", TestRadialDeadzoneOutside);
+            Run("XInput radial deadzone clamps saturated diagonal to unit circle", TestRadialDeadzoneClamp);
+            Run("XInput DecodeXInputState decodes buttons and triggers", TestDecodeXInputButtons);
+            Run("XInput trigger hysteresis avoids flicker", TestTriggerHysteresis);
+            Run("HID IG_ exclusion skips XInput devices and accepts Sony/Switch", TestHidDeduplicationAndLayout);
+            Run("KeyMaps maps Xbox/PlayStation/Switch button labels", TestGamepadKeyMaps);
+            Run("KeyMaps maps VK codes including extended Enter", TestVirtualKeyMapping);
+            Run("InputStateManager modifiers filter blocks lone letter, allows combo", TestModifiersFilter);
+            Run("InputStateManager gaming filter allows WASD/Space/Mouse", TestGamingFilter);
+            Run("InputStateManager gamepad button bypasses keyboard modifier filter", TestGamepadStreamBypass);
+            Run("InputStateManager repeat key increments PressedCount", TestRepeatKeyCount);
+            Run("InputStateManager mouse drag threshold replaces Left with Drag", TestMouseDragThreshold);
+            Run("InputStateManager tick expires after linger even when SettingsOpen", TestLingerTick);
+            Run("InputStateManager does not append duplicate Drag onto unrelated group", TestNoDuplicateDrag);
+            Run("AppConfig JSON roundtrip preserves GameKeys and Gamepad defaults", TestConfigRoundtrip);
+            Run("Auto-switch input mode hides keyboard on gamepad activity and ignores passive mouse move", TestAutoSwitchInputMode);
+            Run("InputStateManager.NeedsFullscreenOverlay reflects KeycapStream and Mouse flags", TestNeedsFullscreenOverlay);
+            Run("ConfigService.MigrateIfNeeded upgrades v1/v2 config to v3 parity defaults", TestConfigMigrationToV3);
+            Run("GamepadService.HasActiveInput detects active vs idle snapshots", TestGamepadHasActiveInput);
+            Run("No gamepad connected always hides gamepad and keeps keyboard", TestNoGamepadHidesGamepadKeepsKeyboard);
+            Run("GameKeysSettings presets, KeyboardLayout 104-key + side buttons, and VisibleKeys roundtrip", TestGameKeysPresetsAndRoundtrip);
+            Run("KeyboardLayout normalizes legacy key IDs and deduplicates", TestKeyboardLayoutNormalize);
+            Run("GameKeysOverlayControl renders keyboard blocks for all presets (STA)", TestGameKeysOverlayRendersKeyboard);
+            Run("KeycapStreamWindow measures non-zero size even while hidden (STA)", TestKeycapStreamWindowSizing);
+            Run("InputStateManager reconciles stuck mouse side button", TestMouseButtonReconciliation);
+            Run("GamepadSilhouetteControl renders dark/light themes and full triggers (STA)", TestGamepadSilhouetteRenders);
+            Run("InputTelemetryService measures hold/interval, filters by app, persists, exports CSV, and prunes", TestTelemetryHoldIntervalAndCleanup);
+            Run("AppConfig JSON roundtrip preserves Telemetry and startup/HUD options", TestConfigTelemetryRoundtrip);
+            Run("DisplayService detects virtual displays and resolves monitor modes", TestVirtualDisplayDetectionAndResolution);
+            Run("MascotOverlayControl classifies hands, renders themes, and loads custom sprites (STA)", TestMascotControlAndHandClassification);
+            Run("ObsServerService serves HTTP routes and streams SSE events on loopback", TestObsServerHttpAndSse);
+            Run("AppConfig JSON roundtrip preserves Obs, Mascot, and StreamingMonitorMode", TestConfigObsMascotVirtualRoundtrip);
+            Run("InputStateManager enables mouse move tracking during wheel scroll and visible popup", TestMouseMoveTrackingDuringWheelScroll);
+            Run("StartupService builds valid elevated Task Scheduler XML", TestElevatedTaskXmlGeneration);
+            Run("SingleInstanceIpcService creates cross-privilege pipe and delivers command", TestIpcPipeServerCrossPrivilegeCreation);
+            Run("GameDetectorService identifies games, excludes desktop/browsers, and suppresses tracking", TestGameDetectorAndInGameSuppression);
+            Run("KeycapIcons provides unified vector icons and SVG markup for all key families (STA)", TestUnifiedKeycapIconsAndCustomPosition);
+            Run("Independent HUD panel positions roundtrip and HudPanelWindow sizes cleanly (STA)", TestIndependentPanelPositionsAndHudWindow);
+            Run("EditPositionTarget scopes visibility per panel including when disabled or HideHudOnStartup", TestEditPositionTargetVisibility);
+            Run("Frosted glass materials, neon/capsule keycaps, and stream effects work cleanly (STA)", TestFrostedGlassAndEffects);
+            Run("KeycapStreamWindow reuses visual tree across KeyUp and adds transparent animation bleed (STA)", TestKeycapStreamReusesVisualsOnKeyUp);
+
+            Console.WriteLine();
+            Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Run(string name, Action test)
+        {
+            try
+            {
+                test();
+                _passed++;
+                Console.WriteLine($"[PASS] {name}");
+            }
+            catch (Exception ex)
+            {
+                _failed++;
+                Console.WriteLine($"[FAIL] {name}: {ex.Message}");
+            }
+        }
+
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+
+        private static void AssertNear(float actual, float expected, float eps, string label)
+        {
+            if (MathF.Abs(actual - expected) > eps)
+                throw new Exception($"{label}: expected {expected}, got {actual}");
+        }
+
+        private static void TestRadialDeadzoneInside()
+        {
+            var (x, y) = XInputNative.ApplyRadialDeadzone(0.08f, -0.05f, 0.15f);
+            AssertNear(x, 0f, 1e-5f, "x");
+            AssertNear(y, 0f, 1e-5f, "y");
+        }
+
+        private static void TestRadialDeadzoneOutside()
+        {
+            var (x, y) = XInputNative.ApplyRadialDeadzone(0.575f, 0f, 0.15f);
+            AssertNear(x, 0.5f, 0.01f, "x rescaled");
+            AssertNear(y, 0f, 1e-5f, "y");
+        }
+
+        private static void TestRadialDeadzoneClamp()
+        {
+            var (x, y) = XInputNative.ApplyRadialDeadzone(1f, 1f, 0.15f);
+            float mag = MathF.Sqrt(x * x + y * y);
+            Assert(mag <= 1.001f, $"Expected magnitude <= 1.0, got {mag}");
+            AssertNear(mag, 1.0f, 0.01f, "clamped diagonal mag");
+        }
+
+        private static void TestDecodeXInputButtons()
+        {
+            var pad = new XInputNative.XINPUT_GAMEPAD
+            {
+                wButtons = XInputNative.XINPUT_GAMEPAD_A | XInputNative.XINPUT_GAMEPAD_LEFT_SHOULDER | XInputNative.XINPUT_GAMEPAD_DPAD_UP,
+                bLeftTrigger = 200,
+                bRightTrigger = 10,
+                sThumbLX = 32767,
+                sThumbLY = 0,
+                sThumbRX = 0,
+                sThumbRY = -32767
+            };
+
+            var snap = XInputNative.DecodeXInputState(1, in pad, 0.15f, 0.25f, GamepadButton.None, 1234);
+            Assert(snap.Connected && snap.SlotIndex == 1, "Connected and slot index");
+            Assert(snap.IsPressed(GamepadButton.South), "South/A pressed");
+            Assert(snap.IsPressed(GamepadButton.LB), "LB pressed");
+            Assert(snap.IsPressed(GamepadButton.DPadUp), "DPadUp pressed");
+            Assert(snap.IsPressed(GamepadButton.LT), "LT pressed above threshold");
+            Assert(!snap.IsPressed(GamepadButton.RT), "RT not pressed");
+            AssertNear(snap.LeftStickX, 1.0f, 0.02f, "LX");
+            AssertNear(snap.RightStickY, -1.0f, 0.02f, "RY");
+        }
+
+        private static void TestTriggerHysteresis()
+        {
+            // Threshold 0.25 => release threshold 0.20
+            var padHold = new XInputNative.XINPUT_GAMEPAD { bLeftTrigger = (byte)Math.Round(0.22f * 255) };
+            var snapHeld = XInputNative.DecodeXInputState(0, in padHold, 0.15f, 0.25f, GamepadButton.LT, 100);
+            Assert(snapHeld.IsPressed(GamepadButton.LT), "LT should stay held at 0.22 with hysteresis");
+
+            var snapNotStarted = XInputNative.DecodeXInputState(0, in padHold, 0.15f, 0.25f, GamepadButton.None, 100);
+            Assert(!snapNotStarted.IsPressed(GamepadButton.LT), "LT should not trigger at 0.22 when previously released");
+
+            var padRelease = new XInputNative.XINPUT_GAMEPAD { bLeftTrigger = (byte)Math.Round(0.15f * 255) };
+            var snapReleased = XInputNative.DecodeXInputState(0, in padRelease, 0.15f, 0.25f, GamepadButton.LT, 100);
+            Assert(!snapReleased.IsPressed(GamepadButton.LT), "LT should release at 0.15");
+        }
+
+        private static void TestHidDeduplicationAndLayout()
+        {
+            Assert(GamepadService.IsXInputDevicePath(@"\\?\HID#VID_045E&PID_02EA&IG_00#7&1234#"), "IG_ path must be excluded");
+            Assert(GamepadService.IsXInputDevicePath(@"\\?\hid#vid_045e&pid_028e&ig_01#abc"), "lowercase ig_ must be excluded");
+            Assert(!GamepadService.IsXInputDevicePath(@"\\?\HID#VID_054C&PID_0CE6#6&abcdef#"), "DualSense must NOT be excluded");
+            Assert(!GamepadService.IsXInputDevicePath(@"\\?\HID#VID_057E&PID_2009#6&abcdef#"), "Switch Pro must NOT be excluded");
+
+            Assert(GamepadService.DetectLayoutFromDevicePath(@"\\?\HID#VID_054C&PID_0CE6#") == GamepadLayoutKind.PlayStation, "Sony VID => PS");
+            Assert(GamepadService.DetectLayoutFromDevicePath(@"\\?\HID#VID_057E&PID_2009#") == GamepadLayoutKind.Switch, "Nintendo VID => Switch");
+            Assert(GamepadService.DetectLayoutFromDevicePath(@"\\?\HID#VID_045E&PID_02EA#") == GamepadLayoutKind.Xbox, "MS VID => Xbox");
+        }
+
+        private static void TestGamepadKeyMaps()
+        {
+            Assert(KeyMaps.GetGamepadButtonVisual(GamepadButton.South, GamepadLayoutKind.Xbox).Label == "A", "Xbox South=A");
+            Assert(KeyMaps.GetGamepadButtonVisual(GamepadButton.South, GamepadLayoutKind.PlayStation).Label == "×", "PS South=×");
+            Assert(KeyMaps.GetGamepadButtonVisual(GamepadButton.South, GamepadLayoutKind.Switch).Label == "B", "Switch South=B");
+            Assert(KeyMaps.GetGamepadButtonVisual(GamepadButton.LB, GamepadLayoutKind.PlayStation).Label == "L1", "PS LB=L1");
+            Assert(KeyMaps.GetGamepadButtonVisual(GamepadButton.LT, GamepadLayoutKind.Switch).Label == "ZL", "Switch LT=ZL");
+        }
+
+        private static void TestVirtualKeyMapping()
+        {
+            Assert(KeyMaps.VirtualKeyToName(0xA0, false) == "ShiftLeft", "VK_LSHIFT");
+            Assert(KeyMaps.VirtualKeyToName(0xA1, true) == "ShiftRight", "VK_RSHIFT");
+            Assert(KeyMaps.VirtualKeyToName(0x0D, false) == "Return", "Enter");
+            Assert(KeyMaps.VirtualKeyToName(0x0D, true) == "KpReturn", "Extended Enter => KpReturn");
+            Assert(KeyMaps.VirtualKeyToName(0x57, false) == "KeyW", "W key");
+        }
+
+        private static void TestModifiersFilter()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.Filter = "modifiers";
+            var mgr = new InputStateManager(cfg);
+
+            mgr.OnKeyPress("KeyA", 1000);
+            Assert(mgr.Groups.Count == 0, "Lone KeyA must be ignored under modifiers filter");
+            Assert(mgr.PressedKeys.Contains("KeyA"), "Physical PressedKeys must still track KeyA for GameKeys panel");
+            mgr.OnKeyRelease("KeyA", 1050);
+
+            mgr.OnKeyPress("ControlLeft", 1100);
+            mgr.OnKeyPress("KeyC", 1120);
+            Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys.Count == 2, "Ctrl+C must appear as 1 group of 2 keys");
+        }
+
+        private static void TestGamingFilter()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.Filter = "gaming";
+            var mgr = new InputStateManager(cfg);
+
+            mgr.OnKeyPress("KeyW", 100);
+            Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys[0].Name == "KeyW", "WASD allowed under gaming filter");
+            mgr.OnKeyRelease("KeyW", 150);
+
+            mgr.OnKeyPress("KeyP", 200);
+            Assert(mgr.Groups[0].Keys[0].Name == "KeyW", "Unrelated KeyP ignored under gaming filter");
+        }
+
+        private static void TestGamepadStreamBypass()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.Filter = "modifiers";
+            cfg.Gamepad.Enabled = true;
+            cfg.Gamepad.ShowInKeycapStream = true;
+            var mgr = new InputStateManager(cfg);
+
+            mgr.OnGamepadButton(GamepadButton.South, true, 500);
+            Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys[0].IsGamepad, "Gamepad button must bypass modifier filter");
+
+            cfg.Gamepad.ShowInKeycapStream = false;
+            mgr.OnGamepadButton(GamepadButton.East, true, 600);
+            Assert(!mgr.PressedKeys.Contains("Gamepad_East"), "Must respect ShowInKeycapStream=false");
+        }
+
+        private static void TestRepeatKeyCount()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.Filter = "none";
+            var mgr = new InputStateManager(cfg);
+
+            mgr.OnKeyPress("KeyW", 100);
+            mgr.OnKeyRelease("KeyW", 120);
+            mgr.OnKeyPress("KeyW", 150);
+            Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys[0].PressedCount == 2, "Repeat press count should be 2");
+        }
+
+        private static void TestMouseDragThreshold()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.Filter = "none";
+            cfg.General.ShowMouseEvents = true;
+            cfg.General.DragThreshold = 40;
+            var mgr = new InputStateManager(cfg);
+
+            mgr.OnMouseMove(100, 100, 10);
+            mgr.OnMouseButtonPress(MouseButtonKind.Left, 20);
+            mgr.OnMouseMove(110, 110, 30); // distance ~14 < 40
+            Assert(mgr.Groups[0].Keys[0].Name == "Left", "Small move stays Left");
+
+            mgr.OnMouseMove(200, 100, 40); // distance 100 > 40
+            Assert(mgr.Groups[0].Keys[0].Name == "Drag", "Move past threshold replaces Left with Drag");
+        }
+
+        private static void TestLingerTick()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.Filter = "none";
+            cfg.General.LingerDurationMs = 1000;
+            var mgr = new InputStateManager(cfg);
+
+            mgr.OnKeyPress("KeyQ", 100);
+            mgr.OnKeyRelease("KeyQ", 200);
+
+            mgr.Tick(1199);
+            Assert(mgr.Groups.Count == 1, "Key should remain before linger elapses");
+
+            // Even while SettingsOpen is true, keycaps must still auto-expire
+            mgr.SettingsOpen = true;
+            mgr.Tick(1200);
+            Assert(mgr.Groups.Count == 0, "Key must expire after linger elapses even while SettingsOpen");
+        }
+
+        private static void TestNoDuplicateDrag()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.Filter = "modifiers";
+            cfg.General.ShowMouseEvents = true;
+            cfg.General.DragThreshold = 20;
+            var mgr = new InputStateManager(cfg);
+
+            // Press Shift -> creates group [ShiftLeft]
+            mgr.OnKeyPress("ShiftLeft", 100);
+            mgr.OnKeyRelease("ShiftLeft", 150);
+            Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys.Count == 1, "Shift group created");
+
+            // Lone mouse drag under modifiers filter should NOT append Drag onto [ShiftLeft]
+            mgr.OnMouseMove(0, 0, 200);
+            mgr.OnMouseButtonPress(MouseButtonKind.Left, 210);
+            mgr.OnMouseMove(100, 0, 250);
+            Assert(mgr.Groups[0].Keys.All(k => k.Name != "Drag"), "Filtered mouse drag must not append Drag to unrelated group");
+            mgr.OnMouseButtonRelease(MouseButtonKind.Left, 280);
+            Assert(!mgr.PressedKeys.Contains("Drag") && !mgr.PressedKeys.Contains("Left"), "Release clears both Drag and Left");
+        }
+
+        private static void TestConfigRoundtrip()
+        {
+            var cfg = new AppConfig();
+            Assert(cfg.GameKeys.Alignment == "bottom-right", "Default GameKeys alignment is bottom-right");
+            Assert(cfg.Gamepad.Alignment == "bottom-right", "Default Gamepad alignment is bottom-right");
+
+            cfg.GameKeys.UseCustomPosition = true;
+            cfg.GameKeys.CustomX = 123;
+            cfg.GameKeys.CustomY = 456;
+            cfg.Gamepad.MultiControllerMode = "show-all";
+            cfg.Gamepad.Layout = "playstation";
+            cfg.Keycap.TextAlignment = "top-left";
+            cfg.Keycap.IconAlignment = "flex-start";
+            cfg.Keycap.ModifierSecondaryColor = "#112233";
+            cfg.Keycap.ModifierBorderColor = "#445566";
+
+            string json = ConfigService.Serialize(cfg);
+            var restored = ConfigService.Deserialize(json);
+            Assert(restored != null, "Deserialized config must not be null");
+            Assert(restored!.GameKeys.UseCustomPosition && restored.GameKeys.CustomX == 123 && restored.GameKeys.CustomY == 456, "GameKeys custom position preserved");
+            Assert(restored.Gamepad.MultiControllerMode == "show-all", "MultiControllerMode preserved");
+            Assert(restored.Gamepad.Layout == "playstation", "Gamepad layout preserved");
+            Assert(restored.Keycap.TextAlignment == "top-left", "Keycap.TextAlignment preserved");
+            Assert(restored.Keycap.IconAlignment == "flex-start", "Keycap.IconAlignment preserved");
+            Assert(restored.Keycap.ModifierSecondaryColor == "#112233", "Keycap.ModifierSecondaryColor preserved");
+            Assert(restored.Keycap.ModifierBorderColor == "#445566", "Keycap.ModifierBorderColor preserved");
+        }
+
+        private static void TestAutoSwitchInputMode()
+        {
+            var cfg = new AppConfig();
+            var mgr = new InputStateManager(cfg);
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Keyboard, "Starts in Keyboard mode");
+
+            mgr.NotifyGamepadActivity();
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Gamepad, "Switches to Gamepad on activity");
+
+            mgr.OnMouseMove(500, 300, 100);
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Gamepad, "Passive mouse move must NOT leave Gamepad mode");
+
+            mgr.OnKeyPress("KeyW", 200);
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Keyboard, "Keyboard press switches back to Keyboard mode");
+
+            mgr.NotifyGamepadActivity();
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Gamepad, "Switches back to Gamepad again");
+
+            mgr.OnMouseButtonPress(MouseButtonKind.Left, 300);
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Keyboard, "Mouse button click switches back to Keyboard mode");
+        }
+
+        private static void TestNeedsFullscreenOverlay()
+        {
+            var cfg = new AppConfig();
+            Assert(InputStateManager.NeedsFullscreenOverlay(cfg), "Default v3 config restores desktop keycap stream & mouse indicator");
+
+            cfg.General.ShowKeycapStream = false;
+            cfg.Mouse.ShowClicks = false;
+            cfg.Mouse.KeepHighlight = false;
+            cfg.Mouse.ShowIndicator = false;
+            cfg.Mouse.KeepIndicator = false;
+            Assert(!InputStateManager.NeedsFullscreenOverlay(cfg), "Compact HUD mode when stream & mouse overlays are all disabled");
+
+            cfg.General.ShowKeycapStream = true;
+            Assert(InputStateManager.NeedsFullscreenOverlay(cfg), "ShowKeycapStream enables fullscreen mode");
+
+            cfg.General.ShowKeycapStream = false;
+            cfg.Mouse.ShowClicks = true;
+            Assert(InputStateManager.NeedsFullscreenOverlay(cfg), "Mouse.ShowClicks enables fullscreen mode");
+
+            cfg.Mouse.ShowClicks = false;
+            cfg.Mouse.ShowIndicator = true;
+            Assert(InputStateManager.NeedsFullscreenOverlay(cfg), "Mouse.ShowIndicator enables fullscreen mode");
+        }
+
+        private static void TestConfigMigrationToV3()
+        {
+            var oldV2 = new AppConfig { ConfigVersion = 2 };
+            oldV2.General.ShowKeycapStream = false;
+            oldV2.Mouse.ShowIndicator = false;
+            oldV2.GameKeys.VisibleKeys = new List<string> { "KeyW", "KeyA", "KeyS", "KeyD" };
+
+            bool migratedV2 = ConfigService.MigrateIfNeeded(oldV2);
+            Assert(migratedV2, "v2 config should migrate to v4");
+            Assert(oldV2.ConfigVersion == 4, "Version upgraded to 4");
+            Assert(oldV2.General.ShowKeycapStream, "v3 restores ShowKeycapStream");
+            Assert(oldV2.Mouse.ShowIndicator, "v3 restores Mouse.ShowIndicator");
+            Assert(oldV2.Appearance.MarginX == 24 && oldV2.Appearance.MarginY == 24, "v4 lowers default 80,80 margin to 24,24");
+            Assert(oldV2.GameKeys.VisibleKeys.Count == 4 && oldV2.GameKeys.VisibleKeys.Contains("KeyW"), "User VisibleKeys preserved");
+            Assert(!ConfigService.MigrateIfNeeded(oldV2), "Second call must be no-op");
+
+            var oldV1 = new AppConfig { ConfigVersion = 1 };
+            oldV1.GameKeys.MarginX = 305;
+            oldV1.GameKeys.UseCustomPosition = false;
+            oldV1.Appearance.MarginX = 50;
+            oldV1.Appearance.MarginY = 30;
+            Assert(ConfigService.MigrateIfNeeded(oldV1), "v1 config should migrate");
+            Assert(oldV1.ConfigVersion == 4, "v1 upgrades straight to v4");
+            Assert(oldV1.General.AutoSwitchInputMode && oldV1.General.SoftwareRendering, "v1 gets v2 flags");
+            Assert(oldV1.GameKeys.MarginX == 20, "v1 MarginX reset to 20");
+            Assert(oldV1.Appearance.MarginX == 50 && oldV1.Appearance.MarginY == 30, "v4 preserves custom non-default margins");
+            Assert(oldV1.General.ShowKeycapStream && oldV1.Mouse.ShowIndicator, "v1 gets v3 restored visualizations");
+        }
+
+        private static void TestGamepadHasActiveInput()
+        {
+            var idle = new GamepadSnapshot(true, 0, "Xbox", "XInput", GamepadLayoutKind.Xbox,
+                GamepadButton.None, 0.02f, -0.01f, 0f, 0f, 0.01f, 0f, 100);
+            Assert(!GamepadService.HasActiveInput(in idle), "Idle connected controller is not active");
+
+            var pressedBtn = idle with { Buttons = GamepadButton.South };
+            Assert(GamepadService.HasActiveInput(in pressedBtn), "Button press counts as active");
+
+            var tiltedStick = idle with { LeftStickX = 0.25f };
+            Assert(GamepadService.HasActiveInput(in tiltedStick), "Stick tilt counts as active");
+
+            var pulledTrigger = idle with { RightTrigger = 0.4f };
+            Assert(GamepadService.HasActiveInput(in pulledTrigger), "Trigger pull counts as active");
+        }
+
+        private static void TestNoGamepadHidesGamepadKeepsKeyboard()
+        {
+            var cfg = new AppConfig();
+            cfg.GameKeys.Enabled = true;
+            cfg.Gamepad.Enabled = true;
+            cfg.Gamepad.ShowOverlay = true;
+
+            // Even with AutoSwitch ON and inputMode=Gamepad, disconnected hides gamepad & keeps keyboard
+            cfg.General.AutoSwitchInputMode = true;
+            var r1 = InputStateManager.ComputeHudVisibility(cfg, ActiveInputMode.Gamepad, hasConnectedGamepad: false, editMode: false, simulating: false);
+            Assert(r1.ShowGameKeys && !r1.ShowGamepad, "Disconnected + AutoSwitch ON must show keyboard only");
+
+            // Even with AutoSwitch OFF, disconnected hides gamepad & keeps keyboard
+            cfg.General.AutoSwitchInputMode = false;
+            var r2 = InputStateManager.ComputeHudVisibility(cfg, ActiveInputMode.Keyboard, hasConnectedGamepad: false, editMode: false, simulating: false);
+            Assert(r2.ShowGameKeys && !r2.ShowGamepad, "Disconnected + AutoSwitch OFF must show keyboard only");
+
+            // Connected + AutoSwitch ON + Gamepad mode shows gamepad only
+            cfg.General.AutoSwitchInputMode = true;
+            var r3 = InputStateManager.ComputeHudVisibility(cfg, ActiveInputMode.Gamepad, hasConnectedGamepad: true, editMode: false, simulating: false);
+            Assert(!r3.ShowGameKeys && r3.ShowGamepad, "Connected + AutoSwitch ON + Gamepad mode shows gamepad only");
+
+            // Connected + AutoSwitch OFF shows both
+            cfg.General.AutoSwitchInputMode = false;
+            var r4 = InputStateManager.ComputeHudVisibility(cfg, ActiveInputMode.Keyboard, hasConnectedGamepad: true, editMode: false, simulating: false);
+            Assert(r4.ShowGameKeys && r4.ShowGamepad, "Connected + AutoSwitch OFF shows both");
+
+            // Edit mode allows configuring both even without a controller plugged in
+            var r5 = InputStateManager.ComputeHudVisibility(cfg, ActiveInputMode.Keyboard, hasConnectedGamepad: false, editMode: true, simulating: false);
+            Assert(r5.ShowGameKeys && r5.ShowGamepad, "Edit mode shows both enabled panels");
+
+            // Disconnect notification switches input mode back to Keyboard
+            var mgr = new InputStateManager(cfg);
+            mgr.NotifyGamepadActivity();
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Gamepad, "Switched to Gamepad");
+            mgr.NotifyGamepadDisconnected();
+            Assert(mgr.CurrentInputMode == ActiveInputMode.Keyboard, "Disconnect switches back to Keyboard");
+        }
+
+        private static void TestGameKeysPresetsAndRoundtrip()
+        {
+            var fps = GameKeysSettings.PresetFps();
+            Assert(fps.Contains("KeyW") && fps.Contains("KeyC") && fps.Contains("LMB") && fps.Contains("MB4") && fps.Contains("MB5"), "FPS preset includes W, C, LMB, MB4, MB5");
+
+            var minimal = GameKeysSettings.PresetMinimalWasd();
+            Assert(minimal.Count == 6 && minimal.Contains("KeyW") && !minimal.Contains("Num1"), "Minimal preset is compact WASD only");
+
+            var numpad = GameKeysSettings.PresetArrowsNumpad();
+            Assert(numpad.Contains("UpArrow") && numpad.Contains("Kp0") && numpad.Contains("KpReturn"), "Arrows+Numpad preset includes arrows and numpad");
+
+            var all = GameKeysSettings.PresetAll();
+            Assert(all.Count >= 100 && all.Contains("F12") && all.Contains("MetaRight") && all.Contains("UpArrow") && all.Contains("Kp0") && all.Contains("KpReturn") && all.Contains("MB4") && all.Contains("MB5"),
+                $"All preset must contain full 104-key + mouse side buttons, got {all.Count}");
+
+            var cfg = new AppConfig();
+            cfg.GameKeys.VisibleKeys = minimal;
+            cfg.GameKeys.AutoHideWhenIdle = true;
+            cfg.GameKeys.IdleHideSeconds = 12;
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null && restored.GameKeys.VisibleKeys.Count == 6 && restored.GameKeys.VisibleKeys.Contains("Space"), "VisibleKeys roundtrips through JSON");
+            Assert(restored!.GameKeys.AutoHideWhenIdle && restored.GameKeys.IdleHideSeconds == 12, "GameKeys auto-hide fields roundtrip through JSON");
+        }
+
+        private static void TestGameKeysOverlayRendersKeyboard()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    // Verify every MainRows row sums to exactly 15.0u
+                    for (int r = 0; r < KeyboardLayout.MainRows.Length; r++)
+                    {
+                        double sum = KeyboardLayout.MainRows[r].Sum(k => k.WidthUnits);
+                        Assert(Math.Abs(sum - 15.0) < 1e-6, $"MainRows[{r}] width sum expected 15.0, got {sum}");
+                    }
+
+                    var ctrl = new GameKeysOverlayControl();
+                    var presets = new (string Name, List<string> Keys, int MinKeys)[]
+                    {
+                        ("Default", GameKeysSettings.CreateDefaultVisibleKeys(), 15),
+                        ("FPS", GameKeysSettings.PresetFps(), 15),
+                        ("ActionRPG", GameKeysSettings.PresetActionRpg(), 20),
+                        ("Minimal", GameKeysSettings.PresetMinimalWasd(), 6),
+                        ("ArrowsNumpad", GameKeysSettings.PresetArrowsNumpad(), 15),
+                        ("All", GameKeysSettings.PresetAll(), 90)
+                    };
+
+                    foreach (var (name, keys, minKeys) in presets)
+                    {
+                        var settings = new GameKeysSettings
+                        {
+                            Enabled = true,
+                            ShowNumberRow = true,
+                            ShowMouseButtons = true,
+                            VisibleKeys = keys
+                        };
+                        ctrl.ApplyConfig(settings, editMode: false);
+                        ctrl.Measure(new Size(2000, 2000));
+                        Assert(ctrl.RenderedKeyCount >= minKeys, $"{name}: expected >= {minKeys} rendered keys, got {ctrl.RenderedKeyCount}");
+                        if (name != "Minimal")
+                        {
+                            Assert(ctrl.DesiredSize.Width > 180, $"{name}: expected width > 180, got {ctrl.DesiredSize.Width}");
+                        }
+
+                        // Non-overlap check within main block / preset keys
+                        if (name == "FPS")
+                        {
+                            var esc = ctrl.GetKeyBounds("Escape")!.Value;
+                            var n1 = ctrl.GetKeyBounds("Num1")!.Value;
+                            var kw = ctrl.GetKeyBounds("KeyW")!.Value;
+                            var ka = ctrl.GetKeyBounds("KeyA")!.Value;
+                            var ks = ctrl.GetKeyBounds("KeyS")!.Value;
+                            var kd = ctrl.GetKeyBounds("KeyD")!.Value;
+                            var kc = ctrl.GetKeyBounds("KeyC")!.Value;
+                            var kf = ctrl.GetKeyBounds("KeyF")!.Value;
+                            var sp = ctrl.GetKeyBounds("Space")!.Value;
+
+                            Assert(Math.Abs(esc.Top - n1.Top) < 0.5 && esc.Left < n1.Left, "FPS: Escape tucked left of Num1 on same row");
+                            Assert(kw.Left > ka.Left && kw.Left < kd.Left, "FPS: KeyW aligned between KeyA and KeyD");
+                            Assert(kc.Left > ks.Left, "FPS: KeyC aligned below KeyD/KeyF, not KeyS");
+                            Assert(Math.Abs((sp.Left + sp.Width) - (kf.Left + kf.Width)) < 15, "FPS: Spacebar right edge aligns near KeyF");
+                        }
+
+                        if (name == "ArrowsNumpad")
+                        {
+                            var plus = ctrl.GetKeyBounds("KpPlus")!.Value;
+                            var ret = ctrl.GetKeyBounds("KpReturn")!.Value;
+                            Assert(plus.Height > 50, $"ArrowsNumpad: KpPlus expected 2u height > 50, got {plus.Height}");
+                            Assert(ret.Height > 50, $"ArrowsNumpad: KpReturn expected 2u height > 50, got {ret.Height}");
+                        }
+
+                        // Check zero pair overlaps for keys inside the same block
+                        var blocks = new[] { KeyboardLayout.MainRows, KeyboardLayout.NavRows, KeyboardLayout.NumpadRows };
+                        foreach (var block in blocks)
+                        {
+                            var bIds = block.SelectMany(r => r).Where(k => !k.IsSpacer && !string.IsNullOrEmpty(k.Id)).Select(k => k.Id).ToList();
+                            var rects = bIds.Select(id => (id, b: ctrl.GetKeyBounds(id))).Where(t => t.b.HasValue).Select(t => (t.id, r: t.b!.Value)).ToList();
+                            for (int i = 0; i < rects.Count; i++)
+                            {
+                                for (int j = i + 1; j < rects.Count; j++)
+                                {
+                                    var a = rects[i].r;
+                                    var b = rects[j].r;
+                                    bool overlapX = a.Left + 0.5 < b.Left + b.Width && b.Left + 0.5 < a.Left + a.Width;
+                                    bool overlapY = a.Top + 0.5 < b.Top + b.Height && b.Top + 0.5 < a.Top + a.Height;
+                                    Assert(!(overlapX && overlapY), $"{name}: keys {rects[i].id} and {rects[j].id} overlap!");
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+
+        private static void TestKeycapStreamWindowSizing()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using var keeper = new OverlayTopmostKeeper();
+                    var win = new KeycapStreamWindow(keeper);
+                    var cfg = new AppConfig();
+                    cfg.General.ShowKeycapStream = true;
+                    var now = Environment.TickCount64;
+                    var groups = new List<KeyGroup>
+                    {
+                        new KeyGroup
+                        {
+                            Id = 1,
+                            CreatedAtMs = now,
+                            Keys = new List<KeyEventItem> { new KeyEventItem("ControlLeft", now), new KeyEventItem("KeyC", now) }
+                        }
+                    };
+                    var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                    win.Render(groups, new[] { "ControlLeft", "KeyC" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                    Assert(win.Width > 80 && win.Height > 30, $"KeycapStreamWindow must size above 80x30, got {win.Width}x{win.Height}");
+                    win.Close();
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+
+        private static void TestMouseButtonReconciliation()
+        {
+            var cfg = new AppConfig();
+            var mgr = new InputStateManager(cfg);
+            mgr.OnMouseButtonPress(MouseButtonKind.Forward, 100);
+            Assert(mgr.HasActiveMouseButtons && mgr.PressedMouseButtons.Contains(MouseButtonKind.Forward), "Forward button pressed");
+
+            // While physically held, reconciliation keeps it pressed
+            Assert(!mgr.ReconcileMouseButtons(_ => true, 150), "Held button must not be cleared");
+            Assert(mgr.PressedMouseButtons.Contains(MouseButtonKind.Forward), "Forward still pressed");
+
+            // When physically released (missed WM_XBUTTONUP), reconciliation clears it cleanly
+            Assert(mgr.ReconcileMouseButtons(_ => false, 200), "Stale button must be cleared");
+            Assert(!mgr.HasActiveMouseButtons && mgr.PressedMouseButtons.Count == 0, "PressedMouseButtons empty after reconcile");
+        }
+
+        private static void TestGamepadSilhouetteRenders()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var gp = new GamepadSilhouetteControl();
+                    var snap = new GamepadSnapshot(
+                        true, 0, "Xbox Controller", "XInput", GamepadLayoutKind.Xbox,
+                        GamepadButton.South | GamepadButton.LB | GamepadButton.RB | GamepadButton.LT | GamepadButton.RT,
+                        0.4f, -0.3f, 0f, 0f, 1.0f, 1.0f, 500);
+
+                    gp.ApplySettings(new GamepadSettings { Theme = "dark", Layout = "auto" });
+                    gp.UpdateSnapshot(in snap);
+                    gp.Measure(new Size(400, 300));
+                    Assert(gp.DesiredSize.Width >= 280 && gp.DesiredSize.Height >= 180, $"Unexpected dark size {gp.DesiredSize}");
+
+                    gp.ApplySettings(new GamepadSettings { Theme = "light", Layout = "playstation" });
+                    gp.UpdateSnapshot(in snap);
+                    gp.Measure(new Size(400, 300));
+                    Assert(gp.DesiredSize.Width >= 280 && gp.DesiredSize.Height >= 180, $"Unexpected light size {gp.DesiredSize}");
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestTelemetryHoldIntervalAndCleanup()
+        {
+            string tempDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "_tel_test_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tempDir);
+            try
+            {
+                string dbPath = System.IO.Path.Combine(tempDir, "telemetry.jsonl");
+                string csvPath = System.IO.Path.Combine(tempDir, "export.csv");
+                string cfgPath = System.IO.Path.Combine(tempDir, "config.json");
+                var cfgSvc = new ConfigService(cfgPath);
+                cfgSvc.Current.Telemetry.RetentionDays = 7;
+                cfgSvc.Current.Telemetry.MaxRecords = 10;
+
+                long ticks = 0;
+                const long freq = 1000; // 1 tick = 1 ms for crystal-clear deterministic assertions
+                DateTime nowUtc = new DateTime(2026, 12, 21, 10, 0, 0, DateTimeKind.Utc);
+                string currentApp = "GameA";
+
+                using (var tel = new InputTelemetryService(
+                    cfgSvc,
+                    dbPath,
+                    () => (currentApp, currentApp + " Window"),
+                    () => ticks,
+                    freq,
+                    () => nowUtc))
+                {
+                    // Press 1: GameA / KeyW at t=0, hold 120ms
+                    tel.RecordPress("Keyboard", "KeyW");
+                    tel.RecordPress("Keyboard", "KeyW"); // duplicate repeat ignored
+                    ticks = 120;
+                    tel.RecordRelease("Keyboard", "KeyW");
+
+                    // Press 2: GameA / KeyD at t=250, hold 80ms (intervalAny=250, intervalSame=null)
+                    ticks = 250;
+                    tel.RecordPress("Keyboard", "KeyD");
+                    ticks = 330;
+                    tel.RecordRelease("Keyboard", "KeyD");
+
+                    // Press 3: GameA / KeyW at t=400, hold 100ms (intervalAny=150, intervalSame=400)
+                    ticks = 400;
+                    tel.RecordPress("Keyboard", "KeyW");
+                    ticks = 500;
+                    tel.RecordRelease("Keyboard", "KeyW");
+
+                    // Press 4: GameB / Left at t=600, hold 50ms
+                    currentApp = "GameB";
+                    ticks = 600;
+                    tel.RecordPress("Mouse", "Left");
+                    ticks = 650;
+                    tel.RecordRelease("Mouse", "Left");
+
+                    // Check GameA query
+                    var (sumA, recA) = tel.Query("GameA", null, 50);
+                    Assert(sumA.Count == 3, $"GameA count expected 3, got {sumA.Count}");
+                    AssertNear((float)sumA.AvgHoldMs, 100f, 0.2f, "GameA AvgHoldMs");
+                    AssertNear((float)sumA.AvgIntervalMs, 200f, 0.2f, "GameA AvgIntervalMs");
+                    var latestW = recA.First(r => r.KeyName == "KeyW");
+                    AssertNear((float)latestW.HoldMs, 100f, 0.1f, "latest KeyW HoldMs");
+                    Assert(latestW.IntervalAnyMs.HasValue && Math.Abs(latestW.IntervalAnyMs.Value - 150) < 0.2, "latest KeyW IntervalAnyMs=150");
+                    Assert(latestW.IntervalSameKeyMs.HasValue && Math.Abs(latestW.IntervalSameKeyMs.Value - 400) < 0.2, "latest KeyW IntervalSameKeyMs=400");
+
+                    // Check apps list & CSV export
+                    var apps = tel.GetRecordedApps();
+                    Assert(apps.Count == 2 && apps.Contains("GameA") && apps.Contains("GameB"), "Recorded apps contains GameA & GameB");
+                    tel.ExportCsv(csvPath, "GameA", null);
+                    var csvLines = System.IO.File.ReadAllLines(csvPath);
+                    Assert(csvLines.Length == 4, $"CSV expected header + 3 rows, got {csvLines.Length}");
+
+                    // Flush and add an expired record (10 days old) + verify reload pruning
+                    tel.Flush();
+                    string expiredLine = "{\"timestampUtc\":\"2026-12-01T00:00:00Z\",\"appName\":\"OldApp\",\"windowTitle\":\"\",\"device\":\"Keyboard\",\"keyName\":\"KeyZ\",\"holdMs\":50}\n";
+                    System.IO.File.AppendAllText(dbPath, expiredLine);
+                }
+
+                // Reload in fresh instance -> expired record must be pruned automatically
+                using (var tel2 = new InputTelemetryService(cfgSvc, dbPath, () => ("GameA", ""), () => 0, freq, () => nowUtc))
+                {
+                    tel2.LoadAndPrune();
+                    var (sumAll, _) = tel2.Query("__ALL__", null, 50);
+                    Assert(sumAll.Count == 4, $"Reloaded telemetry should prune expired OldApp and keep 4 records, got {sumAll.Count}");
+                    Assert(!tel2.GetRecordedApps().Contains("OldApp"), "OldApp pruned");
+                }
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+
+        private static void TestConfigTelemetryRoundtrip()
+        {
+            var cfg = new AppConfig();
+            cfg.General.StartWithWindows = true;
+            cfg.General.HideHudOnStartup = true;
+            cfg.Telemetry.Enabled = false;
+            cfg.Telemetry.RecordGamepad = false;
+            cfg.Telemetry.RetentionDays = 14;
+            cfg.Telemetry.MaxRecords = 50000;
+            cfg.Telemetry.MaxFileSizeMb = 12;
+
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null, "Deserialized config not null");
+            Assert(restored!.General.StartWithWindows && restored.General.HideHudOnStartup, "Startup & HideHudOnStartup preserved");
+            Assert(!restored.Telemetry.Enabled && !restored.Telemetry.RecordGamepad, "Telemetry toggles preserved");
+            Assert(restored.Telemetry.RetentionDays == 14 && restored.Telemetry.MaxRecords == 50000 && restored.Telemetry.MaxFileSizeMb == 12,
+                "Telemetry limits preserved");
+        }
+
+        private static void TestKeyboardLayoutNormalize()
+        {
+            var normalized = KeyboardLayout.NormalizeKeyList(new[] { "Shift", "Ctrl", "ShiftLeft", "MB4", "mb4", "KeyW", "" });
+            Assert(normalized.Contains("ShiftLeft") && !normalized.Contains("Shift"), "Shift normalized to ShiftLeft");
+            Assert(normalized.Contains("ControlLeft") && !normalized.Contains("Ctrl"), "Ctrl normalized to ControlLeft");
+            Assert(normalized.Count(k => k.Equals("ShiftLeft", StringComparison.OrdinalIgnoreCase)) == 1, "ShiftLeft deduplicated");
+            Assert(normalized.Count(k => k.Equals("MB4", StringComparison.OrdinalIgnoreCase)) == 1, "MB4 deduplicated");
+        }
+
+        private static void TestVirtualDisplayDetectionAndResolution()
+        {
+            Assert(DisplayService.IsVirtualDisplayMetadata("Virtual Display Driver", "Generic PnP Monitor", "MONITOR\\MTT1337"), "MTT VDD detected");
+            Assert(DisplayService.IsVirtualDisplayMetadata("SudoMaker Virtual Display Adapter", "", ""), "SudoMaker/Apollo detected");
+            Assert(DisplayService.IsVirtualDisplayMetadata("IddSampleDriver Device", "", ""), "IddSampleDriver detected");
+            Assert(DisplayService.IsVirtualDisplayMetadata("Parsec Virtual Display Adapter", "", ""), "Parsec detected");
+            Assert(!DisplayService.IsVirtualDisplayMetadata("NVIDIA GeForce RTX 4090", "LG UltraGear", "MONITOR\\GSM5B82"), "Real NVIDIA GPU must NOT be flagged virtual");
+            Assert(!DisplayService.IsVirtualDisplayMetadata("AMD Radeon RX 7900 XTX", "Dell U2723QE", "MONITOR\\DEL4225"), "Real AMD GPU must NOT be flagged virtual");
+
+            var primary = new DisplayInfo(@"\\.\DISPLAY1", 1, "Main", "NVIDIA GeForce RTX 4090", "MON1", true, false,
+                new System.Drawing.Rectangle(0, 0, 2560, 1440), new System.Drawing.Rectangle(0, 0, 2560, 1400), null);
+            var secondary = new DisplayInfo(@"\\.\DISPLAY2", 2, "Side", "NVIDIA GeForce RTX 4090", "MON2", false, false,
+                new System.Drawing.Rectangle(2560, 0, 1920, 1080), new System.Drawing.Rectangle(2560, 0, 1920, 1040), null);
+            var virt = new DisplayInfo(@"\\.\DISPLAY3", 3, "VDD", "SudoMaker Virtual Display", "MTT1", false, true,
+                new System.Drawing.Rectangle(4480, 0, 1920, 1080), new System.Drawing.Rectangle(4480, 0, 1920, 1080), null);
+
+            var noVirtList = new[] { primary, secondary };
+            var allList = new[] { primary, secondary, virt };
+
+            var rPrimary = DisplayService.ResolveDisplay("primary", allList);
+            Assert(!rPrimary.Unavailable && rPrimary.Display == primary, "primary resolves primary");
+
+            var rAutoVirt = DisplayService.ResolveDisplay("auto-virtual", allList);
+            Assert(!rAutoVirt.Unavailable && rAutoVirt.Display == virt, "auto-virtual prefers virtual display");
+
+            var rAutoVirtFallback = DisplayService.ResolveDisplay("auto-virtual", noVirtList);
+            Assert(!rAutoVirtFallback.Unavailable && rAutoVirtFallback.Display == secondary, "auto-virtual falls back to secondary");
+
+            var rVirtOnlyMissing = DisplayService.ResolveDisplay("virtual-only", noVirtList);
+            Assert(rVirtOnlyMissing.Unavailable && rVirtOnlyMissing.Display == null, "virtual-only reports unavailable when absent");
+
+            var rVirtOnlyPresent = DisplayService.ResolveDisplay("virtual-only", allList);
+            Assert(!rVirtOnlyPresent.Unavailable && rVirtOnlyPresent.Display == virt, "virtual-only picks virtual display when present");
+
+            var rSec = DisplayService.ResolveDisplay("secondary", allList);
+            Assert(!rSec.Unavailable && rSec.Display == secondary, "secondary picks non-primary");
+
+            var rExact = DisplayService.ResolveDisplay(@"\\.\DISPLAY3", allList);
+            Assert(!rExact.Unavailable && rExact.Display == virt, "exact deviceName resolves");
+        }
+
+        private static void TestMascotControlAndHandClassification()
+        {
+            Assert(MascotOverlayControl.ClassifyKeyHand("KeyW").IsLeftHand, "KeyW is left hand");
+            Assert(MascotOverlayControl.ClassifyKeyHand("ShiftLeft").IsLeftHand, "ShiftLeft is left hand");
+            Assert(MascotOverlayControl.ClassifyKeyHand("Space").IsLeftHand, "Space is left hand");
+            Assert(!MascotOverlayControl.ClassifyKeyHand("KeyP").IsLeftHand, "KeyP is right hand");
+            Assert(!MascotOverlayControl.ClassifyKeyHand("Return").IsLeftHand, "Return is right hand");
+            Assert(!MascotOverlayControl.ClassifyKeyHand("UpArrow").IsLeftHand, "UpArrow is right hand");
+            Assert(!MascotOverlayControl.ClassifyKeyHand("Kp5").IsLeftHand, "Kp5 is right hand");
+
+            string spriteDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "_sprite_test_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(spriteDir);
+            try
+            {
+                // Valid 1x1 transparent PNG bytes
+                byte[] tinyPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(spriteDir, "idle.png"), tinyPng);
+
+                Exception? error = null;
+                var thread = new Thread(() =>
+                {
+                    try
+                    {
+                        var ctrl = new MascotOverlayControl();
+                        foreach (var theme in new[] { "classic-cat", "cyber-cat", "shiba" })
+                        {
+                            ctrl.ApplyConfig(new MascotSettings { Theme = theme, AccentColor = "#FF7AA2" }, editMode: false);
+                            ctrl.Measure(new Size(400, 300));
+                            Assert(ctrl.DesiredSize.Width >= 240 && ctrl.DesiredSize.Height >= 180, $"Mascot theme {theme} size {ctrl.DesiredSize}");
+                        }
+
+                        long now = Environment.TickCount64;
+                        ctrl.UpdateInputState(new[] { "KeyW" }, Array.Empty<MouseButtonKind>(), 0, 0.3, 0.4, ActiveInputMode.Keyboard, null, now);
+                        Assert(ctrl.CurrentPoseName == "left", $"Expected left pose, got {ctrl.CurrentPoseName}");
+
+                        ctrl.UpdateInputState(new[] { "KeyP" }, Array.Empty<MouseButtonKind>(), 0, 0.7, 0.4, ActiveInputMode.Keyboard, null, now + 200);
+                        Assert(ctrl.CurrentPoseName == "right", $"Expected right pose, got {ctrl.CurrentPoseName}");
+
+                        var gp = new GamepadSnapshot(true, 0, "Xbox", "XInput", GamepadLayoutKind.Xbox, GamepadButton.South, 0, 0, 0, 0, 0, 0, now);
+                        ctrl.UpdateInputState(Array.Empty<string>(), Array.Empty<MouseButtonKind>(), 0, 0.5, 0.5, ActiveInputMode.Gamepad, gp, now + 400);
+                        Assert(ctrl.CurrentPoseName == "gamepad", $"Expected gamepad pose, got {ctrl.CurrentPoseName}");
+
+                        ctrl.ApplyConfig(new MascotSettings { CustomSpriteDir = spriteDir }, editMode: false);
+                        Assert(ctrl.IsUsingCustomSprites, "Custom sprite directory should activate custom sprites");
+                    }
+                    catch (Exception ex)
+                    {
+                        error = ex;
+                    }
+                });
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
+                thread.Join();
+                if (error != null) throw error;
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(spriteDir, recursive: true); } catch { }
+            }
+        }
+
+        private static void TestObsServerHttpAndSse()
+        {
+            using var server = new ObsServerService();
+            int port = 0;
+            for (int candidate = 29876; candidate < 29896; candidate++)
+            {
+                if (server.Start(candidate))
+                {
+                    port = candidate;
+                    break;
+                }
+            }
+            Assert(port > 0 && server.IsRunning, "ObsServerService failed to bind a loopback test port");
+
+            var sample = ObsInputSnapshot.Empty with { PressedKeys = new[] { "KeyW" }, MascotTheme = "cyber-cat" };
+            server.PublishSnapshot(sample);
+
+            using var handler = new System.Net.Http.SocketsHttpHandler { UseProxy = false };
+            using var http = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+            foreach (var route in new[] { "/", "/bongo", "/keys", "/gamepad", "/keycaps", "/state" })
+            {
+                System.Net.Http.HttpResponseMessage resp;
+                try
+                {
+                    resp = http.GetAsync($"http://127.0.0.1:{port}{route}").GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    throw new Exception($"GET {route} on port {port} failed: {ex.Message} | inner={ex.InnerException?.GetType().Name}: {ex.InnerException?.Message} | serverLastError={server.LastError}");
+                }
+                using var respGuard = resp;
+                Assert(resp.IsSuccessStatusCode, $"GET {route} expected 200, got {resp.StatusCode}");
+                string body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                if (route == "/state")
+                {
+                    Assert(body.Contains("KeyW", StringComparison.Ordinal), "/state must include KeyW");
+                    Assert(body.Contains("gameKeysLayout", StringComparison.Ordinal) && body.Contains("\"blocks\"", StringComparison.Ordinal), "/state must include exact gameKeysLayout blocks");
+                }
+                else if (route != "/")
+                {
+                    Assert(body.Contains("transparent", StringComparison.OrdinalIgnoreCase) && body.Contains("EventSource", StringComparison.Ordinal),
+                        $"{route} must be transparent SSE page");
+                }
+            }
+
+            // Test SSE initial frame
+            using (var sseResp = http.GetAsync($"http://127.0.0.1:{port}/events", System.Net.Http.HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+            {
+                Assert(sseResp.IsSuccessStatusCode, "GET /events expected 200");
+                using var stream = sseResp.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
+                using var reader = new System.IO.StreamReader(stream);
+                string? line = reader.ReadLine();
+                Assert(line != null && line.StartsWith("data:", StringComparison.Ordinal) && line.Contains("KeyW", StringComparison.Ordinal),
+                    $"Expected initial SSE data line with KeyW, got: {line}");
+            }
+
+            server.Stop();
+            Assert(!server.IsRunning && server.ConnectedClientCount == 0, "Stop must clear running state and clients");
+        }
+
+        private static void TestConfigObsMascotVirtualRoundtrip()
+        {
+            var cfg = new AppConfig();
+            cfg.Appearance.StreamingMonitorMode = "virtual-only";
+            cfg.Obs.Enabled = true;
+            cfg.Obs.Port = 20480;
+            cfg.Obs.HideDesktopWhenObsConnected = true;
+            cfg.Mascot.Enabled = true;
+            cfg.Mascot.Theme = "shiba";
+            cfg.Mascot.Scale = 1.25;
+            cfg.Mascot.Opacity = 0.85;
+            cfg.Mascot.AccentColor = "#FF7AA2";
+            cfg.Mascot.FollowMouseOnPad = false;
+            cfg.Mascot.SwitchToGamepadPose = false;
+            cfg.Mascot.ShowKeyBadge = false;
+            cfg.Mascot.CustomSpriteDir = @"C:\Sprites\Cat";
+            cfg.Mascot.AutoHideWhenIdle = true;
+            cfg.Mascot.IdleHideSeconds = 9;
+
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null, "Restored config must not be null");
+            Assert(restored!.Appearance.StreamingMonitorMode == "virtual-only", "StreamingMonitorMode preserved");
+            Assert(restored.Obs.Enabled && restored.Obs.Port == 20480 && restored.Obs.HideDesktopWhenObsConnected, "ObsSettings preserved");
+            Assert(restored.Mascot.Enabled && restored.Mascot.Theme == "shiba" && Math.Abs(restored.Mascot.Scale - 1.25) < 1e-6, "Mascot core preserved");
+            Assert(restored.Mascot.AccentColor == "#FF7AA2" && !restored.Mascot.FollowMouseOnPad && !restored.Mascot.ShowKeyBadge, "Mascot flags preserved");
+            Assert(restored.Mascot.CustomSpriteDir == @"C:\Sprites\Cat" && restored.Mascot.AutoHideWhenIdle && restored.Mascot.IdleHideSeconds == 9, "Mascot extra preserved");
+        }
+
+        private static void TestMouseMoveTrackingDuringWheelScroll()
+        {
+            var cfg = new AppConfig();
+            cfg.Mouse.ShowClicks = false;
+            cfg.Mouse.KeepHighlight = false;
+            cfg.Mouse.ShowIndicator = true;
+            cfg.Mouse.KeepIndicator = false;
+            cfg.Mascot.Enabled = false;
+            cfg.Obs.Enabled = false;
+
+            var mgr = new InputStateManager(cfg);
+            Assert(!mgr.NeedsMouseMoveTracking(cfg), "Idle should not track mouse move");
+
+            mgr.OnMouseWheel(120, 1000);
+            Assert(mgr.NeedsMouseMoveTracking(cfg), "Wheel scroll must enable mouse move tracking");
+
+            mgr.Tick(1400);
+            Assert(!mgr.NeedsMouseMoveTracking(cfg), "Expired wheel scroll should disable mouse move tracking");
+
+            Assert(mgr.NeedsMouseMoveTracking(cfg, obsClientsConnected: false, mousePopupVisible: true),
+                "Visible mouse popup must keep tracking mouse move during fade-out");
+        }
+
+        private static void TestElevatedTaskXmlGeneration()
+        {
+            string xml = StartupService.BuildElevatedTaskXml(@"C:\Apps\Keyviz\Keyviz.exe", @"PC\User");
+            var doc = System.Xml.Linq.XDocument.Parse(xml);
+            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+            Assert(doc.Root?.Element(ns + "Principals")?.Element(ns + "Principal")?.Element(ns + "RunLevel")?.Value == "HighestAvailable", "RunLevel must be HighestAvailable");
+            Assert(doc.Root?.Element(ns + "Settings")?.Element(ns + "ExecutionTimeLimit")?.Value == "PT0S", "ExecutionTimeLimit must be PT0S");
+            Assert(doc.Root?.Element(ns + "Settings")?.Element(ns + "DisallowStartIfOnBatteries")?.Value == "false", "Must run on battery");
+            Assert(doc.Root?.Element(ns + "Actions")?.Element(ns + "Exec")?.Element(ns + "Command")?.Value == @"C:\Apps\Keyviz\Keyviz.exe", "Command matches exePath");
+            Assert(doc.Root?.Element(ns + "Actions")?.Element(ns + "Exec")?.Element(ns + "WorkingDirectory")?.Value == @"C:\Apps\Keyviz", "WorkingDirectory matches parent folder");
+        }
+
+        private static void TestIpcPipeServerCrossPrivilegeCreation()
+        {
+            string testPipe = "Keyviz_Test_IPC_" + Guid.NewGuid().ToString("N");
+            using var server = SingleInstanceIpcService.CreatePipeServerStream(testPipe);
+            string? received = null;
+            var waitTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                server.WaitForConnection();
+                using var reader = new System.IO.StreamReader(server, System.Text.Encoding.UTF8);
+                received = reader.ReadToEnd();
+            });
+
+            bool sent = SingleInstanceIpcService.TrySendCommand("ping", 1500, testPipe);
+            Assert(sent, "TrySendCommand must succeed");
+            Assert(waitTask.Wait(2000), "Pipe server wait timed out");
+            Assert(received == "ping", $"Expected 'ping', got '{received}'");
+        }
+
+        private static void TestGameDetectorAndInGameSuppression()
+        {
+            Assert(GameDetectorService.EvaluateIsInGame("YuanShen", false, true, ""), "Borderless fullscreen game detected");
+            Assert(GameDetectorService.EvaluateIsInGame("cs2", true, false, ""), "D3D fullscreen game detected");
+            Assert(!GameDetectorService.EvaluateIsInGame("msedge", false, true, ""), "Fullscreen browser excluded");
+            Assert(!GameDetectorService.EvaluateIsInGame("explorer", false, true, ""), "Desktop excluded");
+            Assert(GameDetectorService.EvaluateIsInGame("MyWindowedGame", false, false, "YuanShen, MyWindowedGame.exe"), "Custom whitelist matches windowed game");
+
+            var cfg = new AppConfig();
+            cfg.Mouse.KeepIndicator = true;
+            cfg.Mascot.Enabled = false;
+            cfg.General.HideDesktopOverlaysInGame = true;
+            cfg.General.GameProcessWhitelist = "YuanShen, cs2";
+
+            var mgr = new InputStateManager(cfg);
+            Assert(!mgr.NeedsMouseMoveTracking(cfg, obsClientsConnected: false, mousePopupVisible: false, desktopOverlaysSuppressed: true),
+                "Mouse move tracking bypassed while desktop overlays are suppressed in-game");
+
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null && restored.General.HideDesktopOverlaysInGame && restored.General.GameProcessWhitelist == "YuanShen, cs2",
+                "In-game suppression config roundtrips through JSON");
+        }
+
+        private static void TestUnifiedKeycapIconsAndCustomPosition()
+        {
+            string[] iconKeys =
+            {
+                "ShiftLeft", "ControlLeft", "Alt", "MetaLeft", "CapsLock",
+                "Return", "Tab", "Backspace", "Delete", "Escape", "Space", "UpArrow",
+                "Left", "Right", "Middle", "Back", "Forward", "Drag", "ScrollUp", "ScrollDown",
+                "VolumeUp", "VolumeMute", "MediaPlayPause"
+            };
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var brush = System.Windows.Media.Brushes.White;
+                    foreach (var k in iconKeys)
+                    {
+                        Assert(KeycapIcons.HasIcon(k), $"Missing vector icon for {k}");
+                        var el = KeycapIcons.CreateIcon(k, brush);
+                        Assert(el != null, $"CreateIcon returned null for {k}");
+                        var svg = KeycapIcons.TryGetSvgMarkup(k);
+                        Assert(!string.IsNullOrEmpty(svg) && svg!.Contains("<svg"), $"Invalid SVG markup for {k}");
+                    }
+
+                    var cfg = new AppConfig();
+                    Assert(cfg.Appearance.MarginX == 24 && cfg.Appearance.MarginY == 24, "Default Appearance margin is 24,24");
+
+                    var now = Environment.TickCount64;
+                    foreach (var sampleKey in new[] { "ControlLeft", "ShiftLeft", "Left" })
+                    {
+                        var kc = new KeycapControl();
+                        kc.Bind(new KeyEventItem(sampleKey, now), cfg, isPressed: true, GamepadLayoutKind.Xbox);
+                        kc.Measure(new Size(400, 200));
+                        Assert(kc.HasVectorIcon, $"KeycapControl should render vector icon for {sampleKey}");
+                        Assert(kc.DesiredSize.Width > 20 && kc.DesiredSize.Height > 20, $"KeycapControl size invalid for {sampleKey}: {kc.DesiredSize}");
+                    }
+
+                    cfg.Appearance.UseCustomPosition = true;
+                    cfg.Appearance.CustomX = 320;
+                    cfg.Appearance.CustomY = 820;
+                    var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+                    Assert(restored != null && restored.Appearance.UseCustomPosition && restored.Appearance.CustomX == 320 && restored.Appearance.CustomY == 820,
+                        "Appearance custom position roundtrips through JSON");
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestIndependentPanelPositionsAndHudWindow()
+        {
+            var cfg = new AppConfig();
+            cfg.GameKeys.UseCustomPosition = true;
+            cfg.GameKeys.CustomX = 111;
+            cfg.GameKeys.CustomY = 222;
+            cfg.Gamepad.UseCustomPosition = true;
+            cfg.Gamepad.CustomX = 333;
+            cfg.Gamepad.CustomY = 444;
+            cfg.Mascot.UseCustomPosition = true;
+            cfg.Mascot.CustomX = 555;
+            cfg.Mascot.CustomY = 666;
+            cfg.Appearance.UseCustomPosition = true;
+            cfg.Appearance.CustomX = 777;
+            cfg.Appearance.CustomY = 888;
+
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null, "Restored config must not be null");
+            Assert(restored!.GameKeys.CustomX == 111 && restored.GameKeys.CustomY == 222, "GameKeys position independent");
+            Assert(restored.Gamepad.CustomX == 333 && restored.Gamepad.CustomY == 444, "Gamepad position independent");
+            Assert(restored.Mascot.CustomX == 555 && restored.Mascot.CustomY == 666, "Mascot position independent");
+            Assert(restored.Appearance.CustomX == 777 && restored.Appearance.CustomY == 888, "Appearance position independent");
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using var keeper = new OverlayTopmostKeeper();
+                    var gpCtrl = new GamepadOverlayControl();
+                    gpCtrl.ApplyConfig(cfg.Gamepad, editMode: true, forceVisible: true);
+                    var win = new HudPanelWindow(keeper, gpCtrl, "Test Gamepad Window");
+                    var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                    win.UpdateBoundsAndPosition(screen, "bottom-right", 20, 20, false, 0, 0, gpCtrl.EditHeaderHeightDip, visible: true);
+                    Assert(win.Width > 200 && win.Height > 140, $"HudPanelWindow alignment size invalid: {win.Width}x{win.Height}");
+
+                    win.UpdateBoundsAndPosition(screen, "bottom-right", 20, 20, true, 120, 180, gpCtrl.EditHeaderHeightDip, visible: true);
+                    Assert(win.Width > 200 && win.Height > 140, $"HudPanelWindow custom size invalid: {win.Width}x{win.Height}");
+                    win.Close();
+
+                    var kcWin = new KeycapStreamWindow(keeper);
+                    kcWin.SetEditMode(true, cfg, screen);
+                    Assert(kcWin.Width >= 160 && kcWin.Height > 32, $"KeycapStreamWindow edit mode size invalid: {kcWin.Width}x{kcWin.Height}");
+                    kcWin.SetEditMode(false, cfg, screen);
+                    kcWin.Close();
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestEditPositionTargetVisibility()
+        {
+            var cfg = new AppConfig();
+            cfg.General.HideHudOnStartup = true;
+            cfg.General.ShowKeycapStream = false;
+            cfg.GameKeys.Enabled = false;
+            cfg.Gamepad.Enabled = true;
+            cfg.Gamepad.ShowOverlay = false;
+            cfg.Mascot.Enabled = false;
+
+            var rKc = OverlayWindow.ComputeEditPanelVisibility(cfg, EditPositionTarget.KeycapStream);
+            Assert(!rKc.ShowGameKeys && !rKc.ShowGamepad && !rKc.ShowMascot && rKc.ShowKeycapStream, "KeycapStream target shows ONLY KeycapStream");
+
+            var rGk = OverlayWindow.ComputeEditPanelVisibility(cfg, EditPositionTarget.GameKeys);
+            Assert(rGk.ShowGameKeys && !rGk.ShowGamepad && !rGk.ShowMascot && !rGk.ShowKeycapStream, "GameKeys target shows ONLY GameKeys even when disabled");
+
+            var rGp = OverlayWindow.ComputeEditPanelVisibility(cfg, EditPositionTarget.Gamepad);
+            Assert(!rGp.ShowGameKeys && rGp.ShowGamepad && !rGp.ShowMascot && !rGp.ShowKeycapStream, "Gamepad target shows ONLY Gamepad even when ShowOverlay is false");
+
+            var rMs = OverlayWindow.ComputeEditPanelVisibility(cfg, EditPositionTarget.Mascot);
+            Assert(!rMs.ShowGameKeys && !rMs.ShowGamepad && rMs.ShowMascot && !rMs.ShowKeycapStream, "Mascot target shows ONLY Mascot even when disabled");
+
+            var rAllHidden = OverlayWindow.ComputeEditPanelVisibility(cfg, EditPositionTarget.All);
+            Assert(rAllHidden.ShowGameKeys && rAllHidden.ShowGamepad, "All target with HideHudOnStartup includes GameKeys and Gamepad");
+
+            cfg.General.HideHudOnStartup = false;
+            cfg.GameKeys.Enabled = true;
+            cfg.Gamepad.ShowOverlay = false;
+            cfg.Mascot.Enabled = false;
+            cfg.General.ShowKeycapStream = true;
+            var rAllNormal = OverlayWindow.ComputeEditPanelVisibility(cfg, EditPositionTarget.All);
+            Assert(rAllNormal.ShowGameKeys && !rAllNormal.ShowGamepad && !rAllNormal.ShowMascot && rAllNormal.ShowKeycapStream,
+                "All target without HideHudOnStartup follows enabled flags");
+        }
+
+        private static void TestFrostedGlassAndEffects()
+        {
+            var cfg = new AppConfig();
+            cfg.Appearance.Animation = "spring";
+            cfg.Appearance.KeycapEffect = "shimmer";
+            cfg.Appearance.KeycapStyle = "glass";
+            cfg.Keycap.BackgroundStyle = "frosted-dark";
+            cfg.GameKeys.Theme = "glass";
+            cfg.Gamepad.Theme = "glass";
+
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null, "Restored config not null");
+            Assert(restored!.Appearance.KeycapEffect == "shimmer", "KeycapEffect roundtrips");
+            Assert(restored.Keycap.BackgroundStyle == "frosted-dark", "BackgroundStyle roundtrips");
+            Assert(restored.GameKeys.Theme == "glass" && restored.Gamepad.Theme == "glass", "Glass theme roundtrips");
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    Assert(GlassBrushes.FrostedGrain.IsFrozen, "FrostedGrain brush must be frozen");
+                    Assert(GlassBrushes.CreateGlassRimBrush(false).IsFrozen, "Dark glass rim must be frozen");
+                    Assert(GlassBrushes.CreateGlassRimBrush(true).IsFrozen, "Light glass rim must be frozen");
+                    Assert(GlassBrushes.CreateTopSheenBrush(false).IsFrozen, "Top sheen must be frozen");
+
+                    long now = Environment.TickCount64;
+                    var item = new KeyEventItem("KeyW", now);
+                    foreach (var style in new[] { "glass", "neon", "capsule", "lowprofile", "pbt", "laptop", "minimal" })
+                    {
+                        cfg.Appearance.KeycapStyle = style;
+                        var kc = new KeycapControl();
+                        kc.Bind(item, cfg, isPressed: true, GamepadLayoutKind.Xbox);
+                        kc.Measure(new Size(200, 120));
+                        Assert(kc.DesiredSize.Width > 10 && kc.DesiredSize.Height > 10, $"Keycap style {style} measured cleanly");
+                        kc.PlayShimmer(220);
+                        kc.PlayRipple(System.Windows.Media.Colors.DeepSkyBlue, 220);
+                        kc.PlayPressPulse(180);
+                    }
+
+                    foreach (var anim in new[] { "none", "fade", "zoom", "spring", "float", "drop", "slide", "pop-tilt", "typewriter", "wave" })
+                    {
+                        var el = new System.Windows.Controls.Border();
+                        KeycapStreamWindow.PlayEntryAnimation(el, anim, 200, 1);
+                    }
+
+                    var gk = new GameKeysOverlayControl();
+                    gk.ApplyConfig(new GameKeysSettings { Enabled = false, Theme = "glass" }, editMode: true);
+                    Assert(gk.Visibility == Visibility.Visible, "GameKeys must be visible when editMode=true even if disabled");
+
+                    var gp = new GamepadOverlayControl();
+                    gp.ApplyConfig(new GamepadSettings { Enabled = true, ShowOverlay = false, Theme = "glass" }, editMode: true, forceVisible: false);
+                    Assert(gp.Visibility == Visibility.Visible, "Gamepad must be visible when editMode=true even if ShowOverlay=false");
+
+                    var sil = new GamepadSilhouetteControl();
+                    sil.ApplySettings(new GamepadSettings { Theme = "glass" });
+                    sil.UpdateSnapshot(GamepadSnapshot.Disconnected);
+                    sil.Measure(new Size(400, 300));
+                    Assert(sil.DesiredSize.Width > 100, "Gamepad silhouette glass theme renders cleanly");
+
+                    // Verify BuildGroupContainer does not clip CountBadge and keeps rounded frosted layers
+                    var container = GlassBrushes.BuildGroupContainer(
+                        new System.Windows.Controls.StackPanel(),
+                        new KeycapSettings { BackgroundEnabled = true, BackgroundStyle = "frosted-dark", BorderRadius = 10 },
+                        System.Windows.Media.Colors.DodgerBlue,
+                        new Thickness(10, 7, 10, 7));
+                    Assert(container.Padding == new Thickness(0), "Outer group border padding must be 0 so frosted layers fill rounded border");
+                    var g = container.Child as System.Windows.Controls.Grid;
+                    Assert(g != null && !g.ClipToBounds, "Group inner grid must NOT clip CountBadge");
+                    Assert(g!.Children.Count == 3, $"Expected grain + sheen + content layers, got {g.Children.Count}");
+                    var grainLayer = (System.Windows.Controls.Border)g.Children[0];
+                    var sheenLayer = (System.Windows.Controls.Border)g.Children[1];
+                    Assert(grainLayer.CornerRadius.TopLeft > 0 && sheenLayer.CornerRadius.TopLeft > 0, "Frosted layers must have rounded CornerRadius");
+
+                    // Regression test: BeginTime=null disables WPF animations! Verify staggerIndex=0 actually completes to Opacity=1 & resting transform.
+                    var animHost = new Window { Width = 200, Height = 120, ShowInTaskbar = false, WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent, Left = -3000, Top = -3000 };
+                    var floatBox = new System.Windows.Controls.Border { Width = 40, Height = 40, Background = System.Windows.Media.Brushes.White };
+                    var springBox = new System.Windows.Controls.Border { Width = 40, Height = 40, Background = System.Windows.Media.Brushes.White };
+                    var panel = new System.Windows.Controls.StackPanel();
+                    panel.Children.Add(floatBox);
+                    panel.Children.Add(springBox);
+                    animHost.Content = panel;
+                    animHost.Show();
+
+                    KeycapStreamWindow.PlayEntryAnimation(floatBox, "float", 100, 0);
+                    KeycapStreamWindow.PlayEntryAnimation(springBox, "spring", 100, 0);
+
+                    var frame = new System.Windows.Threading.DispatcherFrame();
+                    var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+                    timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+                    timer.Start();
+                    System.Windows.Threading.Dispatcher.PushFrame(frame);
+
+                    Assert(floatBox.Opacity >= 0.99, $"float animation stuck! Opacity={floatBox.Opacity}");
+                    Assert(Math.Abs(((System.Windows.Media.TranslateTransform)floatBox.RenderTransform).Y) < 0.1,
+                        $"float TranslateY stuck! Y={((System.Windows.Media.TranslateTransform)floatBox.RenderTransform).Y}");
+                    Assert(springBox.Opacity >= 0.99, $"spring animation stuck! Opacity={springBox.Opacity}");
+                    Assert(((System.Windows.Media.ScaleTransform)springBox.RenderTransform).ScaleX >= 0.99,
+                        $"spring ScaleX stuck! ScaleX={((System.Windows.Media.ScaleTransform)springBox.RenderTransform).ScaleX}");
+                    animHost.Close();
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestKeycapStreamReusesVisualsOnKeyUp()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using var keeper = new OverlayTopmostKeeper();
+                    var win = new KeycapStreamWindow(keeper);
+                    var cfg = new AppConfig();
+                    cfg.General.ShowKeycapStream = true;
+                    cfg.Appearance.Animation = "float";
+                    cfg.Keycap.BackgroundStyle = "frosted-dark";
+                    var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+
+                    long now = Environment.TickCount64;
+                    var grp = new KeyGroup
+                    {
+                        Id = 42,
+                        CreatedAtMs = now,
+                        Keys = new List<KeyEventItem> { new KeyEventItem("KeyS", now) }
+                    };
+
+                    // KeyDown render
+                    win.Render(new[] { grp }, new[] { "KeyS" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                    Assert(win.ActiveGroupVisualCount == 1, $"Expected 1 active visual group, got {win.ActiveGroupVisualCount}");
+                    var rootOnDown = win.GetGroupVisualRoot(42);
+                    Assert(rootOnDown != null, "Group visual root must exist after KeyDown");
+                    Assert(win.Width >= 96, $"Expected live animation bleed width >= 96, got {win.Width}");
+                    Assert(win.Height >= 96, $"Expected live animation bleed height >= 96, got {win.Height}");
+
+                    // KeyUp render (same group, pressed list empty) -> MUST reuse exact same root visual so animation continues smoothly!
+                    win.Render(new[] { grp }, Array.Empty<string>(), cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                    var rootOnUp = win.GetGroupVisualRoot(42);
+                    Assert(ReferenceEquals(rootOnDown, rootOnUp), "KeyUp MUST reuse the exact same group visual instance instead of rebuilding");
+
+                    win.Close();
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+    }
+}

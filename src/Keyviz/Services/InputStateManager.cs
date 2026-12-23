@@ -1,0 +1,476 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Keyviz.Models;
+
+namespace Keyviz.Services
+{
+    public enum ActiveInputMode
+    {
+        Keyboard,
+        Gamepad
+    }
+
+    public sealed class InputStateManager
+    {
+        private const int ScrollLingerMs = 300;
+
+        private static readonly HashSet<string> GamingAllowedKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "KeyW", "KeyA", "KeyS", "KeyD",
+            "KeyQ", "KeyE", "KeyR", "KeyF", "KeyC", "KeyV", "KeyG", "KeyZ", "KeyX", "KeyT",
+            "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "Alt", "Space", "Tab", "Escape",
+            "Num1", "Num2", "Num3", "Num4", "Num5",
+            "UpArrow", "DownArrow", "LeftArrow", "RightArrow",
+            "Left", "Right", "Middle", "Back", "Forward", "Drag", "ScrollUp", "ScrollDown"
+        };
+
+        private readonly AppConfig _config;
+        private readonly List<string> _pressedKeysOrder = new List<string>();
+        private readonly HashSet<string> _pressedKeysSet = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<MouseButtonKind> _pressedMouseButtons = new HashSet<MouseButtonKind>();
+        private readonly List<KeyGroup> _groups = new List<KeyGroup>();
+        private long _nextGroupId = 1;
+
+        private double _mouseX;
+        private double _mouseY;
+        private double _dragStartX;
+        private double _dragStartY;
+        private bool _hasDragStart;
+        private bool _dragging;
+        private MouseButtonKind? _activeDragButton;
+        private int _wheelDirection;
+        private long _lastScrollMs;
+
+        public bool SettingsOpen { get; set; }
+        public ActiveInputMode CurrentInputMode { get; private set; } = ActiveInputMode.Keyboard;
+        public IReadOnlyCollection<string> PressedKeys => _pressedKeysSet;
+        public IReadOnlyCollection<MouseButtonKind> PressedMouseButtons => _pressedMouseButtons;
+        public IReadOnlyList<KeyGroup> Groups => _groups;
+        public int WheelDirection => _wheelDirection;
+        public double MouseX => _mouseX;
+        public double MouseY => _mouseY;
+        public bool IsMouseDragging => _dragging;
+
+        public event Action? StateChanged;
+        public event Action? MouseMoved;
+        public event Action<ActiveInputMode>? InputModeChanged;
+
+        public bool HasActiveMouseButtons => _pressedMouseButtons.Count > 0;
+
+        public bool NeedsMouseMoveTracking(
+            AppConfig cfg,
+            bool obsClientsConnected = false,
+            bool mousePopupVisible = false,
+            bool desktopOverlaysSuppressed = false)
+        {
+            bool mascotMouse = (cfg.Mascot.Enabled && cfg.Mascot.FollowMouseOnPad) ||
+                               (cfg.Obs.Enabled && obsClientsConnected && cfg.Mascot.FollowMouseOnPad);
+            if (desktopOverlaysSuppressed)
+            {
+                return mascotMouse;
+            }
+
+            return mousePopupVisible ||
+                   cfg.Mouse.KeepHighlight ||
+                   cfg.Mouse.KeepIndicator ||
+                   mascotMouse ||
+                   (_wheelDirection != 0 && (cfg.Mouse.ShowClicks || cfg.Mouse.ShowIndicator)) ||
+                   (_pressedMouseButtons.Count > 0 && (
+                       cfg.Mouse.ShowClicks ||
+                       cfg.Mouse.ShowIndicator ||
+                       (cfg.General.ShowKeycapStream && cfg.General.ShowMouseEvents)));
+        }
+
+        public static bool NeedsFullscreenOverlay(AppConfig cfg) =>
+            cfg.General.ShowKeycapStream ||
+            cfg.Mouse.ShowClicks ||
+            cfg.Mouse.KeepHighlight ||
+            cfg.Mouse.ShowIndicator ||
+            cfg.Mouse.KeepIndicator;
+
+        public void NotifyGamepadActivity()
+        {
+            SetInputMode(ActiveInputMode.Gamepad);
+        }
+
+        public void NotifyGamepadDisconnected()
+        {
+            SetInputMode(ActiveInputMode.Keyboard);
+        }
+
+        public static (bool ShowGameKeys, bool ShowGamepad) ComputeHudVisibility(
+            AppConfig cfg,
+            ActiveInputMode inputMode,
+            bool hasConnectedGamepad,
+            bool editMode,
+            bool simulating)
+        {
+            bool gkEnabled = cfg.GameKeys.Enabled;
+            bool gpEnabled = cfg.Gamepad.Enabled && cfg.Gamepad.ShowOverlay;
+            bool gpAvailable = gpEnabled && (hasConnectedGamepad || simulating);
+
+            if (editMode)
+            {
+                return (gkEnabled, gpEnabled);
+            }
+
+            // Never show the gamepad silhouette when no controller is connected
+            if (!gpAvailable)
+            {
+                return (gkEnabled, false);
+            }
+
+            if (cfg.General.AutoSwitchInputMode)
+            {
+                return inputMode == ActiveInputMode.Gamepad
+                    ? (false, true)
+                    : (gkEnabled, !gkEnabled);
+            }
+
+            return (gkEnabled, true);
+        }
+
+        private void SetInputMode(ActiveInputMode mode)
+        {
+            if (CurrentInputMode == mode) return;
+            CurrentInputMode = mode;
+            InputModeChanged?.Invoke(mode);
+        }
+
+        public InputStateManager(AppConfig config)
+        {
+            _config = config;
+        }
+
+        public void OnKeyPress(string keyName, long nowMs, GamepadButton? gamepadButton = null)
+        {
+            if (!_pressedKeysSet.Add(keyName))
+            {
+                return;
+            }
+            _pressedKeysOrder.Add(keyName);
+
+            bool isGamepad = gamepadButton.HasValue;
+            if (!isGamepad)
+            {
+                SetInputMode(ActiveInputMode.Keyboard);
+            }
+            if (!isGamepad && !_config.General.ShowKeycapStream)
+            {
+                StateChanged?.Invoke();
+                return;
+            }
+
+            if (!isGamepad && ShouldIgnoreKey(_pressedKeysOrder))
+            {
+                StateChanged?.Invoke();
+                return;
+            }
+
+            AddKeyToStream(keyName, nowMs, gamepadButton);
+            StateChanged?.Invoke();
+        }
+
+        public void OnKeyRelease(string keyName, long nowMs)
+        {
+            if (!_pressedKeysSet.Remove(keyName))
+            {
+                return;
+            }
+            _pressedKeysOrder.Remove(keyName);
+
+            if (_groups.Count > 0)
+            {
+                var last = _groups[^1];
+                var item = last.Keys.FirstOrDefault(k => k.Name == keyName);
+                if (item != null)
+                {
+                    item.LastPressedAtMs = nowMs;
+                }
+            }
+            StateChanged?.Invoke();
+        }
+
+        public void OnGamepadButton(GamepadButton button, bool pressed, long nowMs)
+        {
+            if (!_config.Gamepad.Enabled || !_config.Gamepad.ShowInKeycapStream)
+            {
+                return;
+            }
+
+            string keyName = KeyMaps.ToGamepadKeyName(button);
+            if (pressed)
+            {
+                OnKeyPress(keyName, nowMs, button);
+            }
+            else
+            {
+                OnKeyRelease(keyName, nowMs);
+            }
+        }
+
+        public void OnMouseMove(double x, double y, long nowMs)
+        {
+            _mouseX = x;
+            _mouseY = y;
+
+            if (_config.General.ShowMouseEvents && _hasDragStart && !_dragging && _activeDragButton.HasValue)
+            {
+                double dist = Math.Sqrt(Math.Pow(x - _dragStartX, 2) + Math.Pow(y - _dragStartY, 2));
+                if (dist > _config.General.DragThreshold)
+                {
+                    _dragging = true;
+                    string btnName = _activeDragButton.Value.ToString();
+
+                    if (_groups.Count > 0)
+                    {
+                        var last = _groups[^1];
+                        int idx = last.Keys.FindIndex(k => k.Name == btnName);
+                        bool hasOtherKeys = last.Keys.Any(k => k.Name != btnName);
+                        bool dragAllowed = !string.Equals(_config.General.Filter, "custom", StringComparison.OrdinalIgnoreCase)
+                                           || _config.General.AllowedKeys.Contains("Drag");
+
+                        if (idx >= 0 && !last.Keys.Any(k => k.Name == "Drag") && (hasOtherKeys || dragAllowed))
+                        {
+                            _pressedKeysSet.Remove(btnName);
+                            _pressedKeysOrder.Remove(btnName);
+                            _pressedKeysSet.Add("Drag");
+                            _pressedKeysOrder.Add("Drag");
+
+                            last.Keys[idx] = new KeyEventItem("Drag", nowMs);
+                            StateChanged?.Invoke();
+                        }
+                    }
+                }
+            }
+
+            MouseMoved?.Invoke();
+        }
+
+        public void OnMouseButtonPress(MouseButtonKind button, long nowMs)
+        {
+            if (button == MouseButtonKind.Other) return;
+            SetInputMode(ActiveInputMode.Keyboard);
+            _pressedMouseButtons.Add(button);
+            _dragStartX = _mouseX;
+            _dragStartY = _mouseY;
+            _hasDragStart = true;
+            _dragging = false;
+            _activeDragButton = button;
+
+            if (_config.General.ShowMouseEvents)
+            {
+                OnKeyPress(button.ToString(), nowMs);
+            }
+            else
+            {
+                StateChanged?.Invoke();
+            }
+        }
+
+        public void OnMouseButtonRelease(MouseButtonKind button, long nowMs)
+        {
+            if (button == MouseButtonKind.Other) return;
+            _pressedMouseButtons.Remove(button);
+
+            bool wasDragging = _dragging && _pressedKeysSet.Contains("Drag");
+            _dragging = false;
+            _hasDragStart = false;
+            _activeDragButton = null;
+
+            if (_config.General.ShowMouseEvents)
+            {
+                OnKeyRelease(button.ToString(), nowMs);
+                if (wasDragging || _pressedKeysSet.Contains("Drag"))
+                {
+                    OnKeyRelease("Drag", nowMs);
+                }
+            }
+            else
+            {
+                StateChanged?.Invoke();
+            }
+        }
+
+        public void OnMouseWheel(int deltaY, long nowMs)
+        {
+            int dir = Math.Sign(deltaY);
+            if (dir == 0) return;
+
+            string keyName = dir > 0 ? "ScrollUp" : "ScrollDown";
+            string prevKeyName = _wheelDirection > 0 ? "ScrollUp" : "ScrollDown";
+
+            if (_wheelDirection != 0 && _wheelDirection != dir && _pressedKeysSet.Contains(prevKeyName))
+            {
+                OnKeyRelease(prevKeyName, nowMs);
+            }
+
+            _wheelDirection = dir;
+            _lastScrollMs = nowMs;
+
+            if (_config.General.ShowMouseEvents && !_pressedKeysSet.Contains(keyName))
+            {
+                OnKeyPress(keyName, nowMs);
+            }
+            else
+            {
+                StateChanged?.Invoke();
+            }
+        }
+
+        public bool ReconcileMouseButtons(Func<MouseButtonKind, bool> isPhysicallyDown, long nowMs)
+        {
+            if (_pressedMouseButtons.Count == 0) return false;
+            List<MouseButtonKind>? stale = null;
+            foreach (var btn in _pressedMouseButtons)
+            {
+                if (!isPhysicallyDown(btn))
+                {
+                    stale ??= new List<MouseButtonKind>(2);
+                    stale.Add(btn);
+                }
+            }
+            if (stale == null) return false;
+            foreach (var btn in stale)
+            {
+                OnMouseButtonRelease(btn, nowMs);
+            }
+            return true;
+        }
+
+        public void ReleaseAllKeys(long nowMs)
+        {
+            var copy = _pressedKeysOrder.ToList();
+            foreach (var k in copy)
+            {
+                OnKeyRelease(k, nowMs);
+            }
+            _pressedMouseButtons.Clear();
+            _wheelDirection = 0;
+            StateChanged?.Invoke();
+        }
+
+        public bool Tick(long nowMs)
+        {
+            bool changed = false;
+
+            // Expire scroll indicator after 300ms
+            if (_wheelDirection != 0 && nowMs - _lastScrollMs > ScrollLingerMs)
+            {
+                _wheelDirection = 0;
+                if (_pressedKeysSet.Contains("ScrollUp")) OnKeyRelease("ScrollUp", nowMs);
+                if (_pressedKeysSet.Contains("ScrollDown")) OnKeyRelease("ScrollDown", nowMs);
+                changed = true;
+            }
+
+            int lingerMs = _config.General.LingerDurationMs;
+            for (int i = _groups.Count - 1; i >= 0; i--)
+            {
+                var group = _groups[i];
+                int before = group.Keys.Count;
+                group.Keys.RemoveAll(item =>
+                {
+                    if (!group.ArchivedAtMs.HasValue && _pressedKeysSet.Contains(item.Name))
+                    {
+                        return false;
+                    }
+                    long lastActivity = Math.Max(item.LastPressedAtMs, group.ArchivedAtMs ?? 0);
+                    return nowMs - lastActivity >= lingerMs;
+                });
+
+                if (group.Keys.Count != before)
+                {
+                    changed = true;
+                }
+                if (group.Keys.Count == 0)
+                {
+                    _groups.RemoveAt(i);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                StateChanged?.Invoke();
+            }
+            return changed;
+        }
+
+        private bool ShouldIgnoreKey(List<string> pressedKeysOrder)
+        {
+            if (pressedKeysOrder.Count == 0) return true;
+            string starter = pressedKeysOrder[0];
+
+            return _config.General.Filter.ToLowerInvariant() switch
+            {
+                "none" => false,
+                "modifiers" => !KeyMaps.IsModifier(starter),
+                "gaming" => !GamingAllowedKeys.Contains(starter),
+                "custom" => !_config.General.AllowedKeys.Contains(starter),
+                _ => false
+            };
+        }
+
+        private void AddKeyToStream(string keyName, long nowMs, GamepadButton? gamepadButton)
+        {
+            bool showHistory = _config.General.ShowEventHistory;
+            int lastIdx = _groups.Count - 1;
+            var existing = lastIdx >= 0 ? _groups[lastIdx].Keys.FirstOrDefault(k => k.Name == keyName) : null;
+
+            if (existing != null)
+            {
+                if (showHistory && _groups[lastIdx].Keys.Count > 1)
+                {
+                    _groups[lastIdx].ArchivedAtMs = nowMs;
+                    var cloneKeys = _groups[lastIdx].Keys
+                        .Where(k => _pressedKeysSet.Contains(k.Name))
+                        .Select(k => new KeyEventItem(k.Name, nowMs, k.GamepadButton))
+                        .ToList();
+                    _groups.Add(new KeyGroup { Id = _nextGroupId++, CreatedAtMs = nowMs, Keys = cloneKeys });
+                }
+                else
+                {
+                    existing.Press(nowMs);
+                }
+            }
+            else
+            {
+                var item = new KeyEventItem(keyName, nowMs, gamepadButton);
+                if (_pressedKeysOrder.Count == 1 || lastIdx < 0)
+                {
+                    if (showHistory)
+                    {
+                        if (lastIdx >= 0) _groups[lastIdx].ArchivedAtMs = nowMs;
+                        _groups.Add(new KeyGroup { Id = _nextGroupId++, CreatedAtMs = nowMs, Keys = new List<KeyEventItem> { item } });
+                    }
+                    else
+                    {
+                        _groups.Clear();
+                        _groups.Add(new KeyGroup { Id = _nextGroupId++, CreatedAtMs = nowMs, Keys = new List<KeyEventItem> { item } });
+                    }
+                }
+                else
+                {
+                    if (showHistory && _groups[lastIdx].Keys.Any(k => !_pressedKeysSet.Contains(k.Name)))
+                    {
+                        _groups[lastIdx].ArchivedAtMs = nowMs;
+                        var heldKeys = _groups[lastIdx].Keys.Where(k => _pressedKeysSet.Contains(k.Name)).ToList();
+                        heldKeys.Add(item);
+                        _groups.Add(new KeyGroup { Id = _nextGroupId++, CreatedAtMs = nowMs, Keys = heldKeys });
+                    }
+                    else
+                    {
+                        _groups[lastIdx].Keys.Add(item);
+                    }
+                }
+            }
+
+            if (showHistory && _groups.Count > _config.General.MaxHistory)
+            {
+                int removeCount = _groups.Count - _config.General.MaxHistory;
+                _groups.RemoveRange(0, removeCount);
+            }
+        }
+    }
+}

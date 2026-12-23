@@ -1,0 +1,15 @@
+<UserControl x:Class="Keyviz.Controls.KeyboardPickerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <Border Background="#FF0E1119"
+            BorderBrush="#24FFFFFF"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="10,9">
+        <Viewbox Stretch="Uniform">
+            <StackPanel x:Name="BlocksHost" Orientation="Horizontal" VerticalAlignment="Bottom"/>
+        </Viewbox>
+    </Border>
+</UserControl>

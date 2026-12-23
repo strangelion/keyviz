@@ -1,0 +1,20 @@
+<Window x:Class="Keyviz.Windows.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Keyviz.Controls"
+        Title="Keyviz Game Keys"
+        AllowsTransparency="True"
+        WindowStyle="None"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Focusable="False"
+        ShowActivated="False"
+        SizeToContent="Manual"
+        Width="240"
+        Height="140">
+    <!-- Independent compact Game Keys + Vector Mouse HUD window -->
+    <controls:GameKeysOverlayControl x:Name="GameKeysOverlay"
+                                     PreviewMouseLeftButtonDown="Draggable_MouseDown"/>
+</Window>

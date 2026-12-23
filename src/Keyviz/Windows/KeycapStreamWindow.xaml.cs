@@ -1,0 +1,803 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Forms = System.Windows.Forms;
+using Keyviz.Controls;
+using Keyviz.Helpers;
+using Keyviz.Models;
+using Keyviz.Native;
+using Keyviz.Services;
+
+namespace Keyviz.Windows
+{
+    public partial class KeycapStreamWindow : Window
+    {
+        private const double LiveAnimBleedDip = 32;
+
+        private sealed class GroupVisualEntry
+        {
+            public long GroupId { get; init; }
+            public Border RootBorder { get; init; } = null!;
+            public StackPanel Panel { get; init; } = null!;
+            public List<(string KeyName, int LastCount, KeycapControl Control)> Keys { get; } = new();
+        }
+
+        private readonly OverlayTopmostKeeper _topmostKeeper;
+        private IntPtr _hwnd;
+        private bool _isShown;
+        private bool _editMode;
+        private bool _suppressNextReposition;
+        private Forms.Screen _lastScreen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+        private readonly Dictionary<long, GroupVisualEntry> _activeVisuals = new();
+        private string _lastStyleSignature = string.Empty;
+        private string _lastRenderSignature = string.Empty;
+        private int _fadeOutGen;
+        private bool _isFadingOut;
+
+        public int ActiveGroupVisualCount => _activeVisuals.Count;
+        public UIElement? GetGroupVisualRoot(long groupId) =>
+            _activeVisuals.TryGetValue(groupId, out var entry) ? entry.RootBorder : null;
+
+        public event Action<double, double>? CustomPositionChanged;
+        public event Action? ResetPositionRequested;
+        public event Action? ExitEditModeRequested;
+
+        public KeycapStreamWindow(OverlayTopmostKeeper topmostKeeper)
+        {
+            InitializeComponent();
+            _topmostKeeper = topmostKeeper;
+            SourceInitialized += OnSourceInitialized;
+            Closed += (_, _) => _topmostKeeper.RemoveWindow(_hwnd);
+            PreviewKeyDown += (_, e) =>
+            {
+                if (_editMode && e.Key == Key.Escape)
+                {
+                    ExitEditModeRequested?.Invoke();
+                }
+            };
+        }
+
+        private void OnSourceInitialized(object? sender, EventArgs e)
+        {
+            _hwnd = new WindowInteropHelper(this).Handle;
+            ApplyExStyles(clickThrough: !_editMode);
+            // NEVER set WDA_EXCLUDEFROMCAPTURE so Sunshine captures us cleanly
+            _topmostKeeper.AddWindow(_hwnd);
+            HideNative();
+        }
+
+        private void ApplyExStyles(bool clickThrough)
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            long exStyle = Win32Native.GetWindowLongPtr(_hwnd, Win32Native.GWL_EXSTYLE);
+            exStyle |= Win32Native.WS_EX_LAYERED | Win32Native.WS_EX_TOOLWINDOW;
+            if (clickThrough)
+            {
+                exStyle |= Win32Native.WS_EX_TRANSPARENT | Win32Native.WS_EX_NOACTIVATE;
+            }
+            else
+            {
+                exStyle &= ~(Win32Native.WS_EX_TRANSPARENT | Win32Native.WS_EX_NOACTIVATE);
+            }
+            Win32Native.SetWindowLongPtr(_hwnd, Win32Native.GWL_EXSTYLE, exStyle);
+            Win32Native.SetWindowPos(
+                _hwnd,
+                Win32Native.HWND_TOPMOST,
+                0, 0, 0, 0,
+                Win32Native.SWP_NOMOVE | Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_FRAMECHANGED);
+        }
+
+        private void CancelFadeOut()
+        {
+            _fadeOutGen++;
+            _isFadingOut = false;
+            KeycapStreamHost.BeginAnimation(OpacityProperty, null);
+            KeycapStreamHost.Opacity = 1.0;
+        }
+
+        private void ClearActiveVisuals()
+        {
+            _activeVisuals.Clear();
+            KeycapStreamHost.Children.Clear();
+            _lastStyleSignature = string.Empty;
+        }
+
+        public void SetEditMode(bool enabled, AppConfig cfg, Forms.Screen screen, bool forceShow = false)
+        {
+            CancelFadeOut();
+            ClearActiveVisuals();
+            _editMode = enabled;
+            _lastScreen = screen;
+            _suppressNextReposition = false;
+            EditBorder.Margin = new Thickness(0);
+            Focusable = enabled;
+            ApplyExStyles(clickThrough: !enabled);
+
+            if (!enabled)
+            {
+                EditBar.Visibility = Visibility.Collapsed;
+                EditBorder.BorderThickness = new Thickness(0);
+                EditBorder.BorderBrush = Brushes.Transparent;
+                EditBorder.Background = Brushes.Transparent;
+                EditBorder.Cursor = Cursors.Arrow;
+                HideNative();
+                return;
+            }
+
+            if (!forceShow && !cfg.General.ShowKeycapStream)
+            {
+                HideNative();
+                return;
+            }
+
+            EditBar.Visibility = Visibility.Visible;
+            EditBorder.BorderThickness = new Thickness(1.5);
+            EditBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(210, 0x3A, 0x86, 0xFF));
+            EditBorder.Background = new SolidColorBrush(Color.FromArgb(30, 0x3A, 0x86, 0xFF));
+            EditBorder.Cursor = Cursors.SizeAll;
+
+            long now = Environment.TickCount64;
+            var sample = new[]
+            {
+                new KeyGroup
+                {
+                    Id = -999,
+                    CreatedAtMs = now,
+                    Keys = new List<KeyEventItem>
+                    {
+                        new KeyEventItem("ControlLeft", now),
+                        new KeyEventItem("ShiftLeft", now),
+                        new KeyEventItem("KeyA", now)
+                    }
+                }
+            };
+            _lastRenderSignature = string.Empty;
+            RenderInternal(sample, new[] { "ControlLeft", "ShiftLeft", "KeyA" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true, includeEditBarHeight: true);
+        }
+
+        public void Render(
+            IReadOnlyList<KeyGroup> groups,
+            IReadOnlyCollection<string> pressedKeys,
+            AppConfig cfg,
+            GamepadLayoutKind activeGamepadLayout,
+            Forms.Screen screen,
+            bool listening)
+        {
+            _lastScreen = screen;
+            if (_editMode) return;
+
+            bool shouldShow = listening &&
+                              groups.Count > 0 &&
+                              (cfg.General.ShowKeycapStream || groups.Any(g => g.Keys.Any(k => k.IsGamepad)));
+
+            if (!shouldShow)
+            {
+                if (_isShown && !string.Equals(cfg.Appearance.Animation, "none", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_isFadingOut) return;
+                    _isFadingOut = true;
+                    int gen = ++_fadeOutGen;
+                    var anim = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(160))
+                    {
+                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+                    };
+                    Timeline.SetDesiredFrameRate(anim, 60);
+                    anim.Completed += (_, _) =>
+                    {
+                        if (gen == _fadeOutGen && !_editMode)
+                        {
+                            _isFadingOut = false;
+                            KeycapStreamHost.BeginAnimation(OpacityProperty, null);
+                            KeycapStreamHost.Opacity = 1.0;
+                            ClearActiveVisuals();
+                            HideNative();
+                        }
+                    };
+                    KeycapStreamHost.BeginAnimation(OpacityProperty, anim);
+                    return;
+                }
+
+                CancelFadeOut();
+                ClearActiveVisuals();
+                HideNative();
+                return;
+            }
+
+            RenderInternal(groups, pressedKeys, cfg, activeGamepadLayout, screen, listening, includeEditBarHeight: false);
+        }
+
+        private void RenderInternal(
+            IReadOnlyList<KeyGroup> groups,
+            IReadOnlyCollection<string> pressedKeys,
+            AppConfig cfg,
+            GamepadLayoutKind activeGamepadLayout,
+            Forms.Screen screen,
+            bool listening,
+            bool includeEditBarHeight)
+        {
+            CancelFadeOut();
+
+            string styleSig = BuildStyleSignature(cfg, activeGamepadLayout, includeEditBarHeight);
+            string sig = styleSig + "#" + BuildGroupsSignature(groups, pressedKeys);
+            if (_isShown && string.Equals(sig, _lastRenderSignature, StringComparison.Ordinal))
+            {
+                return;
+            }
+            _lastRenderSignature = sig;
+
+            if (!string.Equals(styleSig, _lastStyleSignature, StringComparison.Ordinal))
+            {
+                _activeVisuals.Clear();
+                KeycapStreamHost.Children.Clear();
+                _lastStyleSignature = styleSig;
+            }
+
+            bool isRow = string.Equals(cfg.Appearance.FlexDirection, "row", StringComparison.OrdinalIgnoreCase);
+            string animKind = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
+            string effectKind = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
+            bool animateEnabled = !includeEditBarHeight && animKind != "none";
+            var accentColor = UiHelpers.ParseColor(
+                cfg.Keycap.HighlightModifier ? cfg.Keycap.ModifierColor : cfg.GameKeys.AccentColor,
+                Color.FromRgb(0x3A, 0x86, 0xFF));
+
+            var (hAlign, vAlign) = UiHelpers.ParseAlignment(cfg.Appearance.Alignment);
+            KeycapStreamHost.Orientation = isRow ? Orientation.Horizontal : Orientation.Vertical;
+
+            double bleed = includeEditBarHeight ? 0 : LiveAnimBleedDip;
+            EditBorder.Margin = new Thickness(bleed);
+
+            // Remove expired groups no longer in state list
+            var liveIds = new HashSet<long>();
+            for (int i = 0; i < groups.Count; i++)
+            {
+                if (groups[i].Keys.Count > 0) liveIds.Add(groups[i].Id);
+            }
+            foreach (var staleId in _activeVisuals.Keys.Where(id => !liveIds.Contains(id)).ToList())
+            {
+                if (_activeVisuals.TryGetValue(staleId, out var stale))
+                {
+                    KeycapStreamHost.Children.Remove(stale.RootBorder);
+                    _activeVisuals.Remove(staleId);
+                }
+            }
+
+            var pendingStarts = new List<Action>();
+            int visibleIdx = 0;
+
+            for (int gi = 0; gi < groups.Count; gi++)
+            {
+                var group = groups[gi];
+                if (group.Keys.Count == 0) continue;
+
+                bool isLatestGroup = gi == groups.Count - 1;
+                var groupMargin = new Thickness(isRow && visibleIdx > 0 ? 10 : 0, !isRow && visibleIdx > 0 ? 8 : 0, 0, 0);
+                visibleIdx++;
+
+                if (_activeVisuals.TryGetValue(group.Id, out var existing))
+                {
+                    // Reuse existing visual tree so in-flight entry animations are NEVER killed on KeyUp/repeat!
+                    existing.RootBorder.Margin = groupMargin;
+                    existing.RootBorder.HorizontalAlignment = hAlign;
+                    existing.Panel.HorizontalAlignment = hAlign;
+
+                    while (existing.Keys.Count > group.Keys.Count)
+                    {
+                        int lastIdx = existing.Keys.Count - 1;
+                        existing.Panel.Children.Remove(existing.Keys[lastIdx].Control);
+                        existing.Keys.RemoveAt(lastIdx);
+                    }
+
+                    for (int ki = 0; ki < group.Keys.Count; ki++)
+                    {
+                        var keyItem = group.Keys[ki];
+                        bool isPressed = isLatestGroup && pressedKeys.Contains(keyItem.Name);
+
+                        if (ki < existing.Keys.Count)
+                        {
+                            var prev = existing.Keys[ki];
+                            bool countIncreased = isLatestGroup && keyItem.PressedCount > prev.LastCount;
+                            bool sameKey = string.Equals(prev.KeyName, keyItem.Name, StringComparison.Ordinal);
+
+                            prev.Control.Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0);
+                            prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout);
+                            existing.Keys[ki] = (keyItem.Name, keyItem.PressedCount, prev.Control);
+
+                            if (!includeEditBarHeight && effectKind != "none" && (countIncreased || !sameKey))
+                            {
+                                var ctrl = prev.Control;
+                                QueueEffect(pendingStarts, ctrl, effectKind, accentColor, cfg.Appearance.AnimationDurationMs);
+                            }
+                        }
+                        else
+                        {
+                            var keycap = new KeycapControl
+                            {
+                                Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0)
+                            };
+                            keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout);
+                            existing.Panel.Children.Add(keycap);
+                            existing.Keys.Add((keyItem.Name, keyItem.PressedCount, keycap));
+
+                            if (animateEnabled && isLatestGroup)
+                            {
+                                PrepareEntryAnimation(keycap, animKind);
+                                var target = keycap;
+                                int dur = cfg.Appearance.AnimationDurationMs;
+                                pendingStarts.Add(() => StartEntryAnimation(target, animKind, dur, 0));
+                            }
+                            if (!includeEditBarHeight && effectKind != "none")
+                            {
+                                QueueEffect(pendingStarts, keycap, effectKind, accentColor, cfg.Appearance.AnimationDurationMs);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    var panel = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        HorizontalAlignment = hAlign
+                    };
+                    var keyEntries = new List<(string KeyName, int LastCount, KeycapControl Control)>(group.Keys.Count);
+
+                    for (int ki = 0; ki < group.Keys.Count; ki++)
+                    {
+                        var keyItem = group.Keys[ki];
+                        bool isPressed = isLatestGroup && pressedKeys.Contains(keyItem.Name);
+                        var keycap = new KeycapControl
+                        {
+                            Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0)
+                        };
+                        keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout);
+                        panel.Children.Add(keycap);
+                        keyEntries.Add((keyItem.Name, keyItem.PressedCount, keycap));
+
+                        if (animateEnabled && isLatestGroup && animKind == "wave")
+                        {
+                            PrepareEntryAnimation(keycap, "wave");
+                            var target = keycap;
+                            int stagger = ki;
+                            int dur = cfg.Appearance.AnimationDurationMs;
+                            pendingStarts.Add(() => StartEntryAnimation(target, "wave", dur, stagger));
+                        }
+                        if (!includeEditBarHeight && isLatestGroup && effectKind != "none")
+                        {
+                            QueueEffect(pendingStarts, keycap, effectKind, accentColor, cfg.Appearance.AnimationDurationMs);
+                        }
+                    }
+
+                    var groupBorder = GlassBrushes.BuildGroupContainer(
+                        panel,
+                        cfg.Keycap,
+                        accentColor,
+                        new Thickness(10, 7, 10, 7),
+                        rainbowRim: effectKind == "rainbow-rim",
+                        animateRainbow: !includeEditBarHeight);
+                    groupBorder.Margin = groupMargin;
+                    groupBorder.HorizontalAlignment = hAlign;
+
+                    var entry = new GroupVisualEntry
+                    {
+                        GroupId = group.Id,
+                        RootBorder = groupBorder,
+                        Panel = panel
+                    };
+                    entry.Keys.AddRange(keyEntries);
+
+                    _activeVisuals[group.Id] = entry;
+                    KeycapStreamHost.Children.Add(groupBorder);
+
+                    if (animateEnabled && isLatestGroup && animKind != "wave")
+                    {
+                        PrepareEntryAnimation(groupBorder, animKind);
+                        var target = groupBorder;
+                        int dur = cfg.Appearance.AnimationDurationMs;
+                        pendingStarts.Add(() => StartEntryAnimation(target, animKind, dur, 0));
+                    }
+                }
+            }
+
+            // Measure explicitly even while SW_HIDE so the popup never collapses to 1x1
+            KeycapStreamHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double extraH = includeEditBarHeight ? 30 : 0;
+            double extraW = includeEditBarHeight ? 18 : 0;
+            double dipW = Math.Max(includeEditBarHeight ? 160 : 32, Math.Ceiling(KeycapStreamHost.DesiredSize.Width + 20 + extraW + bleed * 2));
+            double dipH = Math.Max(32, Math.Ceiling(KeycapStreamHost.DesiredSize.Height + 20 + extraH + bleed * 2));
+            if (Math.Abs(Width - dipW) > 0.5) Width = dipW;
+            if (Math.Abs(Height - dipH) > 0.5) Height = dipH;
+
+            if (_hwnd != IntPtr.Zero)
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+                double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+                int winW = Math.Max(1, (int)Math.Ceiling(dipW * sx));
+                int winH = Math.Max(1, (int)Math.Ceiling(dipH * sy));
+                int bleedPx = (int)Math.Round(bleed * sx);
+                int bleedPy = (int)Math.Round(bleed * sy);
+
+                var area = screen.WorkingArea;
+                if (!_suppressNextReposition)
+                {
+                    int x, y;
+                    if (cfg.Appearance.UseCustomPosition)
+                    {
+                        // Anchor by Center-X and Bottom-Y compensating transparent bleed so live & edit match 1:1
+                        x = area.Left + (int)Math.Round(cfg.Appearance.CustomX * sx) - winW / 2;
+                        y = area.Top + (int)Math.Round(cfg.Appearance.CustomY * sy) - (winH - bleedPy);
+                    }
+                    else
+                    {
+                        int padX = (int)Math.Round(cfg.Appearance.MarginX * sx);
+                        int padY = (int)Math.Round(cfg.Appearance.MarginY * sy);
+
+                        x = hAlign switch
+                        {
+                            HorizontalAlignment.Left => area.Left + padX - bleedPx,
+                            HorizontalAlignment.Center => area.Left + (area.Width - winW) / 2,
+                            _ => area.Right - winW - padX + bleedPx
+                        };
+                        y = vAlign switch
+                        {
+                            VerticalAlignment.Top => area.Top + padY - bleedPy,
+                            VerticalAlignment.Center => area.Top + (area.Height - winH) / 2,
+                            _ => area.Bottom - winH - padY + bleedPy
+                        };
+                    }
+
+                    x = Math.Clamp(x, area.Left - bleedPx, Math.Max(area.Left - bleedPx, area.Right - winW + bleedPx));
+                    y = Math.Clamp(y, area.Top - bleedPy, Math.Max(area.Top - bleedPy, area.Bottom - winH + bleedPy));
+
+                    if (!_isShown)
+                    {
+                        Win32Native.ShowWindow(_hwnd, Win32Native.SW_SHOWNOACTIVATE);
+                        _isShown = true;
+                    }
+                    UpdateLayout();
+
+                    Win32Native.SetWindowPos(
+                        _hwnd,
+                        Win32Native.HWND_TOPMOST,
+                        x, y, 0, 0,
+                        Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
+                }
+                else
+                {
+                    _suppressNextReposition = false;
+                    if (!_isShown)
+                    {
+                        Win32Native.ShowWindow(_hwnd, Win32Native.SW_SHOWNOACTIVATE);
+                        _isShown = true;
+                    }
+                    UpdateLayout();
+                }
+            }
+
+            // Start queued animations cleanly AFTER window show & layout so t=0 is the exact first visible frame
+            for (int i = 0; i < pendingStarts.Count; i++)
+            {
+                pendingStarts[i]();
+            }
+        }
+
+        private static void QueueEffect(List<Action> list, KeycapControl ctrl, string effectKind, Color accentColor, int durationMs)
+        {
+            switch (effectKind)
+            {
+                case "shimmer":
+                    list.Add(() => ctrl.PlayShimmer(durationMs));
+                    break;
+                case "ripple":
+                    list.Add(() => ctrl.PlayRipple(accentColor, durationMs));
+                    break;
+                case "pulse":
+                    list.Add(() => ctrl.PlayPressPulse(durationMs));
+                    break;
+            }
+        }
+
+        private void Draggable_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!_editMode) return;
+            if (e.OriginalSource is DependencyObject dep && FindParentButton(dep) != null) return;
+
+            try
+            {
+                DragMove();
+                if (_hwnd != IntPtr.Zero && Win32Native.GetWindowRect(_hwnd, out var rect))
+                {
+                    var dpi = VisualTreeHelper.GetDpi(this);
+                    double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+                    double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+                    var area = _lastScreen.WorkingArea;
+                    double centerX = Math.Round(((rect.Left + rect.Right) * 0.5 - area.Left) / sx);
+                    double bottomY = Math.Round((rect.Bottom - area.Top) / sy);
+                    _suppressNextReposition = true;
+                    CustomPositionChanged?.Invoke(centerX, bottomY);
+                }
+            }
+            catch { }
+            e.Handled = true;
+        }
+
+        private void LockBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ExitEditModeRequested?.Invoke();
+        }
+
+        private void ResetPosBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ResetPositionRequested?.Invoke();
+        }
+
+        private static Button? FindParentButton(DependencyObject obj)
+        {
+            while (obj != null)
+            {
+                if (obj is Button b) return b;
+                obj = VisualTreeHelper.GetParent(obj);
+            }
+            return null;
+        }
+
+        private static string BuildStyleSignature(AppConfig cfg, GamepadLayoutKind activeGamepadLayout, bool includeEditBarHeight)
+        {
+            var sb = new StringBuilder(180);
+            sb.Append(cfg.Appearance.KeycapStyle).Append('|')
+              .Append(cfg.Appearance.Animation).Append('|')
+              .Append(cfg.Appearance.KeycapEffect).Append('|')
+              .Append(cfg.Appearance.Alignment).Append('|')
+              .Append(cfg.Appearance.FlexDirection).Append('|')
+              .Append(cfg.Appearance.MarginX).Append(',').Append(cfg.Appearance.MarginY).Append('|')
+              .Append(cfg.Appearance.UseCustomPosition).Append(',').Append(cfg.Appearance.CustomX).Append(',').Append(cfg.Appearance.CustomY).Append('|')
+              .Append(cfg.Keycap.FontSize).Append('|')
+              .Append(cfg.Keycap.Color).Append('|').Append(cfg.Keycap.SecondaryColor).Append('|')
+              .Append(cfg.Keycap.UseGradient).Append('|')
+              .Append(cfg.Keycap.TextColor).Append('|')
+              .Append(cfg.Keycap.BorderEnabled).Append('|').Append(cfg.Keycap.BorderWidth).Append('|').Append(cfg.Keycap.BorderColor).Append('|')
+              .Append(cfg.Keycap.BackgroundEnabled).Append('|').Append(cfg.Keycap.BackgroundStyle).Append('|').Append(cfg.Keycap.BackgroundColor).Append('|')
+              .Append(cfg.Keycap.BorderRadius).Append('|')
+              .Append(cfg.Keycap.HighlightModifier).Append('|').Append(cfg.Keycap.ModifierColor).Append('|')
+              .Append(cfg.Keycap.ShowIcon).Append('|')
+              .Append(cfg.Keycap.Caps).Append('|').Append(cfg.Keycap.Variant).Append('|')
+              .Append(cfg.Keycap.TextAlignment).Append('|').Append(cfg.Keycap.IconAlignment).Append('|')
+              .Append(activeGamepadLayout).Append('|')
+              .Append(includeEditBarHeight ? "EDIT" : "LIVE");
+            return sb.ToString();
+        }
+
+        private static string BuildGroupsSignature(IReadOnlyList<KeyGroup> groups, IReadOnlyCollection<string> pressedKeys)
+        {
+            var sb = new StringBuilder(96);
+            for (int gi = 0; gi < groups.Count; gi++)
+            {
+                var g = groups[gi];
+                sb.Append(g.Id).Append(':');
+                bool isLatest = gi == groups.Count - 1;
+                for (int ki = 0; ki < g.Keys.Count; ki++)
+                {
+                    var k = g.Keys[ki];
+                    sb.Append(k.Name).Append(',').Append(k.PressedCount).Append(',')
+                      .Append(isLatest && pressedKeys.Contains(k.Name) ? '1' : '0').Append(';');
+                }
+                sb.Append('|');
+            }
+            return sb.ToString();
+        }
+
+        public void HideNative()
+        {
+            CancelFadeOut();
+            ClearActiveVisuals();
+            _lastRenderSignature = string.Empty;
+            if (_hwnd == IntPtr.Zero) return;
+            Win32Native.ShowWindow(_hwnd, Win32Native.SW_HIDE);
+            _isShown = false;
+        }
+
+        internal static void PrepareEntryAnimation(UIElement el, string? animation)
+        {
+            el.BeginAnimation(OpacityProperty, null);
+            switch (animation?.ToLowerInvariant())
+            {
+                case "fade":
+                    el.Opacity = 0.0;
+                    break;
+
+                case "zoom":
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = new ScaleTransform(0.82, 0.82);
+                    el.Opacity = 0.0;
+                    break;
+
+                case "spring":
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = new ScaleTransform(0.60, 0.60);
+                    el.Opacity = 0.0;
+                    break;
+
+                case "float":
+                    el.RenderTransform = new TranslateTransform(0, 18);
+                    el.Opacity = 0.0;
+                    break;
+
+                case "drop":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(1.06, 1.06));
+                    tg.Children.Add(new TranslateTransform(0, -18));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                case "slide":
+                    el.RenderTransform = new TranslateTransform(24, 0);
+                    el.Opacity = 0.0;
+                    break;
+
+                case "pop-tilt":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(0.74, 0.74));
+                    tg.Children.Add(new RotateTransform(-6.5));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                case "typewriter":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(1.18, 1.18));
+                    tg.Children.Add(new TranslateTransform(0, -5));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.1;
+                    break;
+                }
+
+                case "wave":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(0.84, 0.84));
+                    tg.Children.Add(new TranslateTransform(0, 15));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                default:
+                    el.Opacity = 1.0;
+                    el.RenderTransform = Transform.Identity;
+                    break;
+            }
+        }
+
+        public static void PlayEntryAnimation(UIElement el, string? animation, int durationMs, int staggerIndex = 0)
+        {
+            PrepareEntryAnimation(el, animation);
+            StartEntryAnimation(el, animation, durationMs, staggerIndex);
+        }
+
+        private static DoubleAnimation MakeAnim(double from, double to, TimeSpan dur, TimeSpan delay, IEasingFunction ease)
+        {
+            var anim = new DoubleAnimation(from, to, dur)
+            {
+                BeginTime = delay,
+                EasingFunction = ease
+            };
+            Timeline.SetDesiredFrameRate(anim, 60);
+            return anim;
+        }
+
+        private static void StartEntryAnimation(UIElement el, string? animation, int durationMs, int staggerIndex)
+        {
+            var dur = TimeSpan.FromMilliseconds(Math.Max(90, durationMs));
+            var opDur = TimeSpan.FromMilliseconds(Math.Max(80, durationMs * 0.72));
+            var delay = TimeSpan.FromMilliseconds(Math.Max(0, staggerIndex) * 32);
+            var expEase = new ExponentialEase { EasingMode = EasingMode.EaseOut, Exponent = 4.5 };
+            var cubicEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            switch (animation?.ToLowerInvariant())
+            {
+                case "fade":
+                    el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, dur, delay, cubicEase));
+                    break;
+
+                case "zoom":
+                    if (el.RenderTransform is ScaleTransform zsc)
+                    {
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        zsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.82, 1.0, dur, delay, expEase));
+                        zsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.82, 1.0, dur, delay, expEase));
+                    }
+                    break;
+
+                case "spring":
+                    if (el.RenderTransform is ScaleTransform ssc)
+                    {
+                        var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.38 };
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        ssc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.60, 1.0, dur, delay, back));
+                        ssc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.60, 1.0, dur, delay, back));
+                    }
+                    break;
+
+                case "float":
+                    if (el.RenderTransform is TranslateTransform ftr)
+                    {
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        ftr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(18, 0, dur, delay, expEase));
+                    }
+                    break;
+
+                case "drop":
+                    if (el.RenderTransform is TransformGroup dtg && dtg.Children.Count >= 2 &&
+                        dtg.Children[0] is ScaleTransform dsc && dtg.Children[1] is TranslateTransform dtr)
+                    {
+                        var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.30 };
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        dsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.06, 1.0, dur, delay, back));
+                        dsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.06, 1.0, dur, delay, back));
+                        dtr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(-18, 0, dur, delay, back));
+                    }
+                    break;
+
+                case "slide":
+                    if (el.RenderTransform is TranslateTransform str)
+                    {
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        str.BeginAnimation(TranslateTransform.XProperty, MakeAnim(24, 0, dur, delay, expEase));
+                    }
+                    break;
+
+                case "pop-tilt":
+                    if (el.RenderTransform is TransformGroup ptg && ptg.Children.Count >= 2 &&
+                        ptg.Children[0] is ScaleTransform psc && ptg.Children[1] is RotateTransform prot)
+                    {
+                        var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.38 };
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        psc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.74, 1.0, dur, delay, back));
+                        psc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.74, 1.0, dur, delay, back));
+                        prot.BeginAnimation(RotateTransform.AngleProperty, MakeAnim(-6.5, 0, dur, delay, back));
+                    }
+                    break;
+
+                case "typewriter":
+                    if (el.RenderTransform is TransformGroup ttg && ttg.Children.Count >= 2 &&
+                        ttg.Children[0] is ScaleTransform tsc && ttg.Children[1] is TranslateTransform ttr)
+                    {
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.1, 1.0, opDur, delay, cubicEase));
+                        tsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.18, 1.0, dur, delay, expEase));
+                        tsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.18, 1.0, dur, delay, expEase));
+                        ttr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(-5, 0, dur, delay, expEase));
+                    }
+                    break;
+
+                case "wave":
+                    if (el.RenderTransform is TransformGroup wtg && wtg.Children.Count >= 2 &&
+                        wtg.Children[0] is ScaleTransform wsc && wtg.Children[1] is TranslateTransform wtr)
+                    {
+                        var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.32 };
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, dur, delay, cubicEase));
+                        wsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.84, 1.0, dur, delay, back));
+                        wsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.84, 1.0, dur, delay, back));
+                        wtr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(15, 0, dur, delay, back));
+                    }
+                    break;
+            }
+        }
+    }
+}
