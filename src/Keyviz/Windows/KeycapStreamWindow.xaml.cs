@@ -403,45 +403,57 @@ namespace Keyviz.Windows
                 }
             }
 
-            // Measure explicitly even while SW_HIDE so the popup never collapses to 1x1
+            // Reserve a stable horizontal surface so common chords never resize the layered HWND.
+            var anchor = cfg.Appearance.UseCustomPosition ? HorizontalAlignment.Center : hAlign;
+            KeycapStreamHost.HorizontalAlignment = includeEditBarHeight ? hAlign : anchor;
             KeycapStreamHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var area = screen.WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            double sx = dpi.DpiScaleX;
+            double sy = dpi.DpiScaleY;
             double extraH = includeEditBarHeight ? 30 : 0;
             double extraW = includeEditBarHeight ? 18 : 0;
             double dipW = Math.Max(includeEditBarHeight ? 160 : 32, Math.Ceiling(KeycapStreamHost.DesiredSize.Width + 20 + extraW + bleed * 2));
             double dipH = Math.Max(32, Math.Ceiling(KeycapStreamHost.DesiredSize.Height + 20 + extraH + bleed * 2));
-            if (Math.Abs(Width - dipW) > 0.5) Width = dipW;
-            if (Math.Abs(Height - dipH) > 0.5) Height = dipH;
+            double reservedWidth = includeEditBarHeight ? dipW : Math.Min(area.Width / sx, cfg.Keycap.FontSize * 20 + 20 + bleed * 2);
+            double windowWidth = Math.Max(dipW, reservedWidth);
 
-            if (_hwnd != IntPtr.Zero)
+            if (_hwnd == IntPtr.Zero)
             {
-                var dpi = VisualTreeHelper.GetDpi(this);
-                double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
-                double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
-                int winW = Math.Max(1, (int)Math.Ceiling(dipW * sx));
+                Width = windowWidth;
+                Height = dipH;
+            }
+            else
+            {
+                int contentW = Math.Max(1, (int)Math.Ceiling(dipW * sx));
+                int winW = Math.Max(1, (int)Math.Ceiling(windowWidth * sx));
                 int winH = Math.Max(1, (int)Math.Ceiling(dipH * sy));
                 int bleedPx = (int)Math.Round(bleed * sx);
                 int bleedPy = (int)Math.Round(bleed * sy);
+                int reserveOffset = anchor switch
+                {
+                    HorizontalAlignment.Center => (winW - contentW) / 2,
+                    HorizontalAlignment.Right => winW - contentW,
+                    _ => 0
+                };
 
-                var area = screen.WorkingArea;
                 if (!_suppressNextReposition)
                 {
                     int x, y;
                     if (cfg.Appearance.UseCustomPosition)
                     {
-                        // Anchor by Center-X and Bottom-Y compensating transparent bleed so live & edit match 1:1
-                        x = area.Left + (int)Math.Round(cfg.Appearance.CustomX * sx) - winW / 2;
+                        x = area.Left + (int)Math.Round(cfg.Appearance.CustomX * sx) - contentW / 2;
                         y = area.Top + (int)Math.Round(cfg.Appearance.CustomY * sy) - (winH - bleedPy);
                     }
                     else
                     {
                         int padX = (int)Math.Round(cfg.Appearance.MarginX * sx);
                         int padY = (int)Math.Round(cfg.Appearance.MarginY * sy);
-
                         x = hAlign switch
                         {
                             HorizontalAlignment.Left => area.Left + padX - bleedPx,
-                            HorizontalAlignment.Center => area.Left + (area.Width - winW) / 2,
-                            _ => area.Right - winW - padX + bleedPx
+                            HorizontalAlignment.Center => area.Left + (area.Width - contentW) / 2,
+                            _ => area.Right - contentW - padX + bleedPx
                         };
                         y = vAlign switch
                         {
@@ -451,22 +463,21 @@ namespace Keyviz.Windows
                         };
                     }
 
-                    x = Math.Clamp(x, area.Left - bleedPx, Math.Max(area.Left - bleedPx, area.Right - winW + bleedPx));
+                    // Clamp the keycaps, then position the transparent space around them.
+                    x = Math.Clamp(x, area.Left - bleedPx, Math.Max(area.Left - bleedPx, area.Right - contentW + bleedPx));
                     y = Math.Clamp(y, area.Top - bleedPy, Math.Max(area.Top - bleedPy, area.Bottom - winH + bleedPy));
-
-                    // Arrange and position the layered window before exposing its first frame.
-                    UpdateLayout();
-                    Win32Native.SetWindowPos(
-                        _hwnd,
-                        Win32Native.HWND_TOPMOST,
-                        x, y, 0, 0,
-                        Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
+                    Win32Native.SetWindowPos(_hwnd, Win32Native.HWND_TOPMOST, x - reserveOffset, y, winW, winH,
+                        Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
                 }
                 else
                 {
                     _suppressNextReposition = false;
-                    UpdateLayout();
+                    Win32Native.SetWindowPos(_hwnd, Win32Native.HWND_TOPMOST, 0, 0, winW, winH,
+                        Win32Native.SWP_NOMOVE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
                 }
+
+                // Arrange after the native client area has been resized, before starting any animation.
+                UpdateLayout();
 
                 if (!_isShown)
                 {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -47,6 +47,7 @@ namespace Keyviz.Tests
             Run("KeyboardLayout normalizes legacy key IDs and deduplicates", TestKeyboardLayoutNormalize);
             Run("GameKeysOverlayControl renders keyboard blocks for all presets (STA)", TestGameKeysOverlayRendersKeyboard);
             Run("KeycapStreamWindow measures non-zero size even while hidden (STA)", TestKeycapStreamWindowSizing);
+            Run("Growing chords fit a stable native keycap window (STA)", TestKeycapStreamChordLayout);
             Run("InputStateManager reconciles stuck mouse side button", TestMouseButtonReconciliation);
             Run("GamepadSilhouetteControl renders dark/light themes and full triggers (STA)", TestGamepadSilhouetteRenders);
             Run("InputTelemetryService measures hold/interval, filters by app, persists, exports CSV, and prunes", TestTelemetryHoldIntervalAndCleanup);
@@ -631,6 +632,112 @@ namespace Keyviz.Tests
             if (error != null) throw error;
         }
 
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct WindowBounds
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+
+            public int Width => Right - Left;
+            public int Height => Bottom - Top;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+        private static extern bool GetWindowRect(IntPtr window, out WindowBounds bounds);
+
+        private static void TestKeycapStreamChordLayout()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using var keeper = new OverlayTopmostKeeper();
+                    var window = new KeycapStreamWindow(keeper);
+                    try
+                    {
+                        var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                        var area = screen.WorkingArea;
+                        var cfg = new AppConfig();
+                        cfg.General.ShowKeycapStream = true;
+                        cfg.Appearance.Animation = "fade";
+                        cfg.Appearance.KeycapEffect = "rainbow-rim";
+                        cfg.Appearance.KeycapStyle = "minimal";
+                        cfg.Appearance.UseCustomPosition = true;
+                        cfg.Keycap.TransparentFill = true;
+                        cfg.Keycap.TransparentMaterial = "liquid-glass";
+                        cfg.Keycap.FontSize = 24;
+                        cfg.Keycap.IconAlignment = "center";
+
+                        window.Show();
+                        var dpi = VisualTreeHelper.GetDpi(window);
+                        cfg.Appearance.CustomX = area.Width / (2 * dpi.DpiScaleX);
+                        cfg.Appearance.CustomY = area.Height / dpi.DpiScaleY - 48;
+
+                        long now = Environment.TickCount64;
+                        var names = new[] { "KeyW", "ControlLeft", "Space", "KeyD", "ShiftLeft" };
+                        var group = new KeyGroup
+                        {
+                            Id = 17,
+                            CreatedAtMs = now,
+                            Keys = new List<KeyEventItem> { new(names[0], now) }
+                        };
+                        void Render() => window.Render(new[] { group }, group.Keys.Select(key => key.Name).ToArray(),
+                            cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        Render();
+
+                        var host = (StackPanel)window.FindName("KeycapStreamHost");
+                        var root = (Border)window.GetGroupVisualRoot(group.Id)!;
+                        var layers = (Grid)root.Child;
+                        var panel = (StackPanel)((Border)layers.Children[1]).Child;
+                        var firstKey = (KeycapControl)panel.Children[0];
+                        var firstSize = firstKey.RenderSize;
+                        var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                        Assert(GetWindowRect(hwnd, out var initialBounds), "Get initial popup bounds");
+                        Assert(firstSize.Width > 0 && firstSize.Height > 0, "First key must have been arranged");
+
+                        foreach (var name in names.Skip(1))
+                        {
+                            group.Keys.Add(new KeyEventItem(name, now));
+                            Render();
+                            Assert(GetWindowRect(hwnd, out var bounds), "Get popup bounds after growing the chord");
+                            Assert(bounds.Width == initialBounds.Width && bounds.Height == initialBounds.Height,
+                                "Adding a key must fit into the existing popup surface");
+                            Assert(Math.Abs(firstKey.ActualWidth - firstSize.Width) <= 1 &&
+                                   Math.Abs(firstKey.ActualHeight - firstSize.Height) <= 1,
+                                "The plain W key must keep its dimensions alongside icon keys");
+                            var start = root.PointToScreen(new Point(0, 0));
+                            var end = root.PointToScreen(new Point(root.ActualWidth, root.ActualHeight));
+                            Assert(start.X >= bounds.Left && end.X <= bounds.Right && start.Y >= bounds.Top && end.Y <= bounds.Bottom,
+                                "The first layout of a larger chord must fit inside the native window");
+                            Assert(Math.Abs((start.X + end.X) / 2 - (area.Left + area.Width / 2.0)) <= 2,
+                                "Appending keys must keep the chosen center anchor");
+                        }
+
+                        cfg.Appearance.CustomX = 5;
+                        Render();
+                        var edge = host.PointToScreen(new Point(0, 0));
+                        Assert(edge.X >= area.Left - 1 && edge.X < area.Left + 40 * dpi.DpiScaleX,
+                            "Transparent space must not force the keys away from the chosen screen edge");
+                    }
+                    finally
+                    {
+                        window.Close();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
 
         private static void TestMouseButtonReconciliation()
         {

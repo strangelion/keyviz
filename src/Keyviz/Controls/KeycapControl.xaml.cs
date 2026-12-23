@@ -195,7 +195,16 @@ namespace Keyviz.Controls
             double padY = fontSize * 0.22;
             ContentGrid.Margin = new Thickness(padX, padY, padX, padY);
             ContentGrid.MinWidth = fontSize * 1.45;
-            ContentGrid.MinHeight = fontSize * 1.35;
+            double faceHeight = fontSize * 1.35;
+            if (hasLabel && kc.ShowIcon && iconAlign == "center" &&
+                !string.Equals(kc.Variant, "icon", StringComparison.OrdinalIgnoreCase))
+            {
+                // Reserve the same height on plain letters as on keys with an icon above their label.
+                LabelText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double iconHeight = Math.Ceiling(Math.Max(12, fontSize * 0.78));
+                faceHeight = Math.Max(faceHeight, iconHeight + Math.Ceiling(LabelText.DesiredSize.Height) + 2);
+            }
+            ContentGrid.MinHeight = faceHeight;
 
             Brush faceBrush = kc.UseGradient
                 ? new LinearGradientBrush(primaryColor, secondaryColor, new Point(0, 0), new Point(0, 1))
