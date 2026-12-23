@@ -223,7 +223,9 @@ namespace Keyviz.Controls
             }
             else
             {
-                bool compact = target is Path || target.ActualHeight <= 16;
+                // The analog triggers sit just above the bumpers, with no clearance for an outer wave.
+                bool compact = target is Path || target.ActualHeight <= 16 ||
+                               (target.ActualHeight <= 22 && target.ActualWidth > 2 * target.ActualHeight);
                 if (compact) dc.PushClip(outline.Shape);
                 DrawBurst(dc, outline, t, compact);
                 if (compact) dc.Pop();
