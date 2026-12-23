@@ -201,19 +201,11 @@ namespace Keyviz.Helpers
             UIElement content,
             KeycapSettings kc,
             Color accentColor,
-            Thickness contentPadding,
-            bool rainbowRim = false,
-            bool animateRainbow = true)
+            Thickness contentPadding)
         {
             var layers = new Grid();
             var backdrop = new Border { IsHitTestVisible = false };
             ApplyGroupBackground(backdrop, kc, accentColor, setPadding: false);
-            if (rainbowRim)
-            {
-                backdrop.CornerRadius = new CornerRadius(Math.Max(6, kc.BorderRadius + 4));
-                backdrop.BorderBrush = CreateAnimatedRainbowRimBrush(animate: animateRainbow);
-                backdrop.BorderThickness = new Thickness(1.6);
-            }
 
             if (kc.BackgroundEnabled && !kc.TransparentFill && IsGlassBackgroundStyle(kc.BackgroundStyle))
             {
@@ -233,7 +225,7 @@ namespace Keyviz.Helpers
             layers.Children.Add(backdrop);
             layers.Children.Add(new Border
             {
-                Padding = kc.BackgroundEnabled || rainbowRim ? contentPadding : new Thickness(0),
+                Padding = kc.BackgroundEnabled ? contentPadding : new Thickness(0),
                 Margin = backdrop.BorderThickness,
                 Child = content
             });

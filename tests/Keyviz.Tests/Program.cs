@@ -1415,26 +1415,32 @@ namespace Keyviz.Tests
                         var root = (Border)window.GetGroupVisualRoot(group.Id)!;
                         var layers = (Grid)root.Child;
                         var backdrop = (Border)layers.Children[0];
-                        var rainbowRim = backdrop.BorderBrush;
-                        Assert(rainbowRim is LinearGradientBrush { HasAnimatedProperties: true }, "The group must have an animated rainbow rim");
+                        var panel = (StackPanel)((Border)layers.Children[1]).Child;
+                        static Border Shell(UIElement key) => (Border)((KeycapControl)key).FindName("OuterShell");
+                        var rainbowRim = Shell(panel.Children[0]).BorderBrush;
+                        Assert(rainbowRim is LinearGradientBrush { HasAnimatedProperties: true } &&
+                               backdrop.BorderBrush is LinearGradientBrush { HasAnimatedProperties: false },
+                            "Only the keycap rim should animate over the aurora backdrop");
 
                         group.Keys.Add(space);
                         window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
                         Assert(ReferenceEquals(window.GetGroupVisualRoot(group.Id), root), "Adding Space must preserve the group visual");
-                        Assert(backdrop.Visibility == Visibility.Visible && ReferenceEquals(rainbowRim, backdrop.BorderBrush),
-                            "Adding Space must keep the group's backdrop and its running rainbow animation");
+                        Assert(panel.Children.Count == 2 && ReferenceEquals(rainbowRim, Shell(panel.Children[0]).BorderBrush) &&
+                               ReferenceEquals(rainbowRim, Shell(panel.Children[1]).BorderBrush),
+                            "Adding Space must keep both keys on the same running rainbow animation");
 
                         cfg.Keycap.TransparentFill = true;
                         window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
                         layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
                         backdrop = (Border)layers.Children[0];
                         Assert(backdrop.Background == Brushes.Transparent && backdrop.Child == null &&
-                               backdrop.BorderBrush is LinearGradientBrush { HasAnimatedProperties: true },
-                            "Transparent fill must remove all backdrop fill layers and keep the rainbow rim");
-                        var panel = (StackPanel)((Border)layers.Children[1]).Child;
+                               backdrop.BorderThickness == new Thickness(0) && backdrop.BorderBrush == Brushes.Transparent,
+                            "Transparent fill must remove all backdrop layers and the group outline");
+                        panel = (StackPanel)((Border)layers.Children[1]).Child;
                         foreach (KeycapControl cap in panel.Children)
                         {
-                            Assert(((Border)cap.FindName("OuterShell")).Background == Brushes.Transparent &&
+                            Assert(Shell(cap).BorderBrush is LinearGradientBrush { HasAnimatedProperties: true } &&
+                                   Shell(cap).Background == Brushes.Transparent &&
                                    ((Border)cap.FindName("InnerFace")).Background == Brushes.Transparent,
                                    "All keycaps must have transparent fill");
                         }
@@ -1444,8 +1450,8 @@ namespace Keyviz.Tests
                         layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
                         backdrop = (Border)layers.Children[0];
                         Assert(backdrop.Background == Brushes.Transparent &&
-                               backdrop.BorderBrush is LinearGradientBrush { HasAnimatedProperties: true },
-                            "Liquid glass must coexist with the animated rainbow rim and clear group background");
+                               backdrop.BorderThickness == new Thickness(0) && backdrop.BorderBrush == Brushes.Transparent,
+                            "Liquid glass must not draw a group outline");
                         panel = (StackPanel)((Border)layers.Children[1]).Child;
                         foreach (KeycapControl cap in panel.Children)
                         {
@@ -1455,15 +1461,16 @@ namespace Keyviz.Tests
                                    body.GradientStops.All(stop => stop.Color.A < 100) &&
                                    face.Background is RadialGradientBrush caustic &&
                                    caustic.GradientStops.All(stop => stop.Color.A < 100) &&
-                                   shell.BorderBrush is LinearGradientBrush,
-                                   "Liquid glass must layer a clear body and caustic under a reflective bevel");
-                            Assert(((Border)cap.FindName("LiquidReflection")).HasAnimatedProperties,
-                                "Space and ordinary keys must both play the liquid-glass reflection");
+                                   shell.BorderBrush is LinearGradientBrush { HasAnimatedProperties: true } &&
+                                   shell.BorderThickness.Left > 0 && face.BorderBrush == Brushes.Transparent,
+                                   "Liquid glass must have a single animated rim around each clear keycap");
+                            Assert(cap.FindName("LiquidReflection") == null && !((Border)cap.FindName("ShimmerSurface")).HasAnimatedProperties,
+                                "Liquid glass must not add a diagonal sweep to the rainbow effect");
                         }
 
                         foreach (var (effect, layer) in new[]
                         {
-                            ("double-ripple", "RippleEcho"), ("impact", "ImpactFlash"), ("sparks", "SparkRays")
+                            ("shimmer", "ShimmerSurface"), ("double-ripple", "RippleEcho"), ("impact", "ImpactFlash"), ("sparks", "SparkRays")
                         })
                         {
                             cfg.Appearance.KeycapEffect = effect;
@@ -1480,8 +1487,10 @@ namespace Keyviz.Tests
                         layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
                         panel = (StackPanel)((Border)layers.Children[1]).Child;
                         var spaceCap = (KeycapControl)panel.Children[1];
-                        Assert(!((Border)spaceCap.FindName("RippleRing")).HasAnimatedProperties,
-                            "Space must honor the absence of a selected effect");
+                        Assert(!((Border)spaceCap.FindName("RippleRing")).HasAnimatedProperties &&
+                               !((Border)spaceCap.FindName("ShimmerSurface")).HasAnimatedProperties &&
+                               Shell(spaceCap).BorderBrush is LinearGradientBrush { IsFrozen: true },
+                            "Glass must remain static when no key effect is selected");
                     }
                     finally
                     {

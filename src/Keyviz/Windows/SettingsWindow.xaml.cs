@@ -520,6 +520,7 @@ namespace Keyviz.Windows
             string effect = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             int duration = cfg.Appearance.AnimationDurationMs;
             var accent = GlassBrushes.KeycapAccent(cfg.Keycap);
+            var rainbowRim = effect == "rainbow-rim" ? GlassBrushes.CreateAnimatedRainbowRimBrush() : null;
             long now = Environment.TickCount64;
             var repeatedKey = new KeyEventItem("KeyK", now);
             repeatedKey.Press(now);
@@ -534,13 +535,13 @@ namespace Keyviz.Windows
                 {
                     Margin = new Thickness(controls.Count > 0 ? 6 : 0, 0, 0, 0)
                 };
-                keycap.Bind(item, cfg, isPressed: item == repeatedKey, GamepadLayoutKind.Xbox);
+                keycap.Bind(item, cfg, isPressed: item == repeatedKey, GamepadLayoutKind.Xbox, rainbowRim);
                 controls.Add(keycap);
                 keys.Children.Add(keycap);
             }
 
             var group = GlassBrushes.BuildGroupContainer(
-                keys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7), rainbowRim: effect == "rainbow-rim");
+                keys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7));
             KeycapPreviewHost.Children.Add(group);
 
             if (!animate) return;

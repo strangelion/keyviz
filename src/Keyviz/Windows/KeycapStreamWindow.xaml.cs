@@ -24,6 +24,7 @@ namespace Keyviz.Windows
         private sealed class GroupVisualEntry
         {
             public long GroupId { get; init; }
+            public Brush? RainbowRim { get; init; }
             public Border RootBorder { get; init; } = null!;
             public StackPanel Panel { get; init; } = null!;
             public List<(string KeyName, int LastCount, KeycapControl Control)> Keys { get; } = new();
@@ -243,8 +244,7 @@ namespace Keyviz.Windows
             string animKind = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
             string effectKind = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             bool animateEnabled = !includeEditBarHeight && animKind != "none";
-            bool playKeyEffect = !includeEditBarHeight &&
-                (cfg.Keycap.HasLiquidGlass || effectKind is not ("none" or "rainbow-rim"));
+            bool playKeyEffect = !includeEditBarHeight && effectKind is not ("none" or "rainbow-rim");
             var accentColor = GlassBrushes.KeycapAccent(cfg.Keycap);
 
             var (hAlign, vAlign) = UiHelpers.ParseAlignment(cfg.Appearance.Alignment);
@@ -306,7 +306,7 @@ namespace Keyviz.Windows
                             bool sameKey = string.Equals(prev.KeyName, keyItem.Name, StringComparison.Ordinal);
 
                             prev.Control.Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0);
-                            prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout);
+                            prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout, existing.RainbowRim);
                             existing.Keys[ki] = (keyItem.Name, keyItem.PressedCount, prev.Control);
 
                             if (playKeyEffect && isLatestGroup && (countIncreased || !sameKey))
@@ -321,7 +321,7 @@ namespace Keyviz.Windows
                             {
                                 Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0)
                             };
-                            keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout);
+                            keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout, existing.RainbowRim);
                             existing.Panel.Children.Add(keycap);
                             existing.Keys.Add((keyItem.Name, keyItem.PressedCount, keycap));
 
@@ -344,6 +344,9 @@ namespace Keyviz.Windows
                         Orientation = Orientation.Horizontal,
                         HorizontalAlignment = hAlign
                     };
+                    var rainbowRim = effectKind == "rainbow-rim"
+                        ? GlassBrushes.CreateAnimatedRainbowRimBrush(animate: !includeEditBarHeight)
+                        : null;
                     var keyEntries = new List<(string KeyName, int LastCount, KeycapControl Control)>(group.Keys.Count);
 
                     for (int ki = 0; ki < group.Keys.Count; ki++)
@@ -354,7 +357,7 @@ namespace Keyviz.Windows
                         {
                             Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0)
                         };
-                        keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout);
+                        keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout, rainbowRim);
                         panel.Children.Add(keycap);
                         keyEntries.Add((keyItem.Name, keyItem.PressedCount, keycap));
 
@@ -374,15 +377,14 @@ namespace Keyviz.Windows
                         panel,
                         cfg.Keycap,
                         accentColor,
-                        new Thickness(10, 7, 10, 7),
-                        rainbowRim: effectKind == "rainbow-rim",
-                        animateRainbow: !includeEditBarHeight);
+                        new Thickness(10, 7, 10, 7));
                     groupBorder.Margin = groupMargin;
                     groupBorder.HorizontalAlignment = hAlign;
 
                     var entry = new GroupVisualEntry
                     {
                         GroupId = group.Id,
+                        RainbowRim = rainbowRim,
                         RootBorder = groupBorder,
                         Panel = panel
                     };

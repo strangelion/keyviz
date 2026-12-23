@@ -13,7 +13,6 @@ namespace Keyviz.Controls
     {
         private bool _hasBoundOnce;
         private bool _lastIsPressed;
-        private bool _hasLiquidGlass;
         private static readonly DropShadowEffect LightTextHalo = CreateTextHalo(Colors.Black);
         private static readonly DropShadowEffect DarkTextHalo = CreateTextHalo(Colors.White);
 
@@ -49,11 +48,12 @@ namespace Keyviz.Controls
             }
         }
 
-        public void Bind(KeyEventItem item, AppConfig config, bool isPressed, GamepadLayoutKind activeGamepadLayout)
+        public void Bind(KeyEventItem item, AppConfig config, bool isPressed, GamepadLayoutKind activeGamepadLayout,
+            Brush? rainbowRim = null)
         {
             var kc = config.Keycap;
             var style = config.Appearance.KeycapStyle?.ToLowerInvariant() ?? "lowprofile";
-            _hasLiquidGlass = kc.HasLiquidGlass;
+            bool hasLiquidGlass = kc.HasLiquidGlass;
 
             bool isGamepad = item.IsGamepad && item.GamepadButton.HasValue;
             Color primaryColor = UiHelpers.ParseColor(kc.Color, Colors.White);
@@ -119,7 +119,7 @@ namespace Keyviz.Controls
                 }
             }
 
-            if (_hasLiquidGlass && effectiveTextColor == Color.FromRgb(0x11, 0x11, 0x11))
+            if (hasLiquidGlass && effectiveTextColor == Color.FromRgb(0x11, 0x11, 0x11))
                 effectiveTextColor = Color.FromRgb(0xF4, 0xF9, 0xFF);
 
             double fontSize = kc.FontSize;
@@ -341,7 +341,7 @@ namespace Keyviz.Controls
                     break;
             }
 
-            if (_hasLiquidGlass)
+            if (hasLiquidGlass)
             {
                 OuterShell.Background = KeycapLighting.LiquidBody;
                 OuterShell.BorderBrush = KeycapLighting.LiquidRim;
@@ -357,14 +357,21 @@ namespace Keyviz.Controls
                 InnerFace.Background = Brushes.Transparent;
             }
 
+            if (rainbowRim != null)
+            {
+                // Reuse the shell contour and keep the face inset without a second stroke.
+                OuterShell.BorderBrush = rainbowRim;
+                if (OuterShell.BorderThickness.Left == 0)
+                    OuterShell.BorderThickness = new Thickness(1.6);
+                InnerFace.BorderBrush = Brushes.Transparent;
+            }
+
             GlassGrainLayer.CornerRadius = InnerFace.CornerRadius;
             GlassSheen.CornerRadius = InnerFace.CornerRadius;
             ShimmerSurface.CornerRadius = InnerFace.CornerRadius;
             ImpactFlash.CornerRadius = InnerFace.CornerRadius;
-            LiquidReflection.CornerRadius = InnerFace.CornerRadius;
             WaveGlow.CornerRadius = RippleRing.CornerRadius;
             RippleEcho.CornerRadius = RippleRing.CornerRadius;
-            LiquidReflection.Visibility = _hasLiquidGlass ? Visibility.Visible : Visibility.Collapsed;
 
             if (kc.TransparentFill)
             {
@@ -401,9 +408,6 @@ namespace Keyviz.Controls
 
         internal void PlayEffect(string effectKind, Color accentColor, int durationMs)
         {
-            if (_hasLiquidGlass && effectKind != "shimmer")
-                PlayLiquidReflection(durationMs);
-
             switch (effectKind)
             {
                 case "shimmer":
@@ -425,17 +429,6 @@ namespace Keyviz.Controls
                     PlaySparks(accentColor, durationMs);
                     break;
             }
-        }
-
-        private void PlayLiquidReflection(int durationMs)
-        {
-            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 110, 280, 550));
-            LiquidReflectionOffset.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-0.48, 0.55, duration)
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            });
-            LiquidReflection.BeginAnimation(OpacityProperty, Envelope(duration,
-                (0.00, 0), (0.13, 0.90), (0.44, 0.59), (1.00, 0)));
         }
 
         public void PlayShimmer(int durationMs)
