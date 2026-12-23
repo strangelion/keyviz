@@ -297,7 +297,7 @@ namespace Keyviz.Windows
                     for (int ki = 0; ki < group.Keys.Count; ki++)
                     {
                         var keyItem = group.Keys[ki];
-                        bool isPressed = isLatestGroup && pressedKeys.Contains(keyItem.Name);
+                        bool isPressed = isLatestGroup && !keyItem.IsReleased && pressedKeys.Contains(keyItem.Name);
 
                         if (ki < existing.Keys.Count)
                         {
@@ -305,6 +305,7 @@ namespace Keyviz.Windows
                             bool countIncreased = isLatestGroup && keyItem.PressedCount > prev.LastCount;
                             bool sameKey = string.Equals(prev.KeyName, keyItem.Name, StringComparison.Ordinal);
 
+                            prev.Control.Visibility = Visibility.Visible;
                             prev.Control.Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0);
                             prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout, existing.RainbowRim);
                             existing.Keys[ki] = (keyItem.Name, keyItem.PressedCount, prev.Control);
@@ -352,7 +353,7 @@ namespace Keyviz.Windows
                     for (int ki = 0; ki < group.Keys.Count; ki++)
                     {
                         var keyItem = group.Keys[ki];
-                        bool isPressed = isLatestGroup && pressedKeys.Contains(keyItem.Name);
+                        bool isPressed = isLatestGroup && !keyItem.IsReleased && pressedKeys.Contains(keyItem.Name);
                         var keycap = new KeycapControl
                         {
                             Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0)
@@ -411,6 +412,26 @@ namespace Keyviz.Windows
             var dpi = VisualTreeHelper.GetDpi(this);
             double sx = dpi.DpiScaleX;
             double sy = dpi.DpiScaleY;
+            if (!cfg.Keycap.ShowPressCount && !includeEditBarHeight)
+            {
+                // Make room for the newest repeat without shrinking the keyboard or hiding a held modifier.
+                double available = area.Width / sx - 20 - bleed * 2;
+                double rowWidth = KeycapStreamHost.DesiredSize.Width;
+                foreach (var group in groups)
+                {
+                    if (!_activeVisuals.TryGetValue(group.Id, out var visual)) continue;
+                    double width = isRow ? rowWidth : visual.RootBorder.DesiredSize.Width;
+                    for (int i = 0; i < group.Keys.Count - 1 && width > available; i++)
+                    {
+                        if (!group.Keys[i].IsReleased && !group.ArchivedAtMs.HasValue) continue;
+                        var key = visual.Keys[i].Control;
+                        width -= key.DesiredSize.Width;
+                        rowWidth -= key.DesiredSize.Width;
+                        key.Visibility = Visibility.Collapsed;
+                    }
+                }
+                KeycapStreamHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            }
             double extraH = includeEditBarHeight ? 30 : 0;
             double extraW = includeEditBarHeight ? 18 : 0;
             double dipW = Math.Max(includeEditBarHeight ? 160 : 32, Math.Ceiling(KeycapStreamHost.DesiredSize.Width + 20 + extraW + bleed * 2));
@@ -579,7 +600,7 @@ namespace Keyviz.Windows
                 {
                     var k = g.Keys[ki];
                     sb.Append(k.Name).Append(',').Append(k.PressedCount).Append(',')
-                      .Append(isLatest && pressedKeys.Contains(k.Name) ? '1' : '0').Append(';');
+                      .Append(isLatest && !k.IsReleased && pressedKeys.Contains(k.Name) ? '1' : '0').Append(';');
                 }
                 sb.Append('|');
             }

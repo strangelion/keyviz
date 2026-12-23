@@ -533,9 +533,11 @@ namespace Keyviz.Windows
             var accent = GlassBrushes.KeycapAccent(cfg.Keycap);
             var rainbowRim = effect.Split(',').Contains("rainbow-rim") ? GlassBrushes.CreateAnimatedRainbowRimBrush() : null;
             long now = Environment.TickCount64;
-            var repeatedKey = new KeyEventItem("KeyK", now);
-            repeatedKey.Press(now);
-            var items = new[] { new KeyEventItem("ControlLeft", now), repeatedKey, new KeyEventItem("Space", now) };
+            var repeatedKey = new KeyEventItem(cfg.Keycap.ShowPressCount ? "KeyK" : "KeyU", now);
+            if (cfg.Keycap.ShowPressCount) repeatedKey.Press(now);
+            var items = cfg.Keycap.ShowPressCount
+                ? new[] { new KeyEventItem("ControlLeft", now), repeatedKey, new KeyEventItem("Space", now) }
+                : new[] { new KeyEventItem("KeyU", now), new KeyEventItem("KeyU", now), repeatedKey };
             var controls = new List<KeycapControl>(items.Length);
             var keys = new StackPanel { Orientation = Orientation.Horizontal };
             KeycapPreviewHost.Children.Clear();

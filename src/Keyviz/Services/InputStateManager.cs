@@ -26,6 +26,7 @@ namespace Keyviz.Services
         };
 
         private AppConfig _config;
+        private bool _mergeRepeats;
         private readonly List<string> _pressedKeysOrder = new List<string>();
         private readonly HashSet<string> _pressedKeysSet = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<MouseButtonKind> _pressedMouseButtons = new HashSet<MouseButtonKind>();
@@ -141,6 +142,7 @@ namespace Keyviz.Services
         public InputStateManager(AppConfig config)
         {
             _config = config;
+            _mergeRepeats = config.Keycap.ShowPressCount;
         }
 
         public void OnKeyPress(string keyName, long nowMs, GamepadButton? gamepadButton = null)
@@ -183,11 +185,7 @@ namespace Keyviz.Services
             if (_groups.Count > 0)
             {
                 var last = _groups[^1];
-                var item = last.Keys.FirstOrDefault(k => k.Name == keyName);
-                if (item != null)
-                {
-                    item.LastPressedAtMs = nowMs;
-                }
+                last.Keys.LastOrDefault(k => k.Name == keyName && !k.IsReleased)?.Release(nowMs);
             }
             StateChanged?.Invoke();
         }
@@ -226,8 +224,8 @@ namespace Keyviz.Services
                     if (_config.General.ShowKeycapStream && !ShouldIgnoreKey("Drag") && !_pressedKeysSet.Contains("Drag"))
                     {
                         var group = _groups.LastOrDefault();
-                        int idx = group?.Keys.FindIndex(k => k.Name == btnName) ?? -1;
-                        if (idx >= 0 && !group!.Keys.Any(k => k.Name == "Drag"))
+                        int idx = group?.Keys.FindLastIndex(k => k.Name == btnName && !k.IsReleased) ?? -1;
+                        if (idx >= 0 && (!group!.Keys.Any(k => k.Name == "Drag") || !_config.Keycap.ShowPressCount))
                         {
                             _pressedKeysSet.Add("Drag");
                             _pressedKeysOrder.Add("Drag");
@@ -366,7 +364,7 @@ namespace Keyviz.Services
                 int before = group.Keys.Count;
                 group.Keys.RemoveAll(item =>
                 {
-                    if (!group.ArchivedAtMs.HasValue && _pressedKeysSet.Contains(item.Name))
+                    if (!group.ArchivedAtMs.HasValue && !item.IsReleased && _pressedKeysSet.Contains(item.Name))
                     {
                         return false;
                     }
@@ -406,6 +404,16 @@ namespace Keyviz.Services
         public void RefreshStreamFilter(AppConfig config)
         {
             _config = config;
+            if (_mergeRepeats != config.Keycap.ShowPressCount)
+            {
+                _mergeRepeats = config.Keycap.ShowPressCount;
+                // Start a fresh sequence while keeping any physically held chord prefix.
+                foreach (var group in _groups)
+                {
+                    group.Keys.RemoveAll(k => group.ArchivedAtMs.HasValue || k.IsReleased);
+                    foreach (var item in group.Keys) item.PressedCount = 1;
+                }
+            }
             string filter = _config.General.Filter.ToLowerInvariant();
             foreach (var group in _groups)
             {
@@ -422,11 +430,15 @@ namespace Keyviz.Services
         {
             bool showHistory = _config.General.ShowEventHistory;
             int lastIdx = _groups.Count - 1;
-            var existing = lastIdx >= 0 ? _groups[lastIdx].Keys.FirstOrDefault(k => k.Name == keyName) : null;
+            var existing = lastIdx >= 0 ? _groups[lastIdx].Keys.LastOrDefault(k => k.Name == keyName) : null;
 
             if (existing != null)
             {
-                if (showHistory && _groups[lastIdx].Keys.Count > 1)
+                if (!_config.Keycap.ShowPressCount)
+                {
+                    _groups[lastIdx].Keys.Add(new KeyEventItem(keyName, nowMs, gamepadButton));
+                }
+                else if (showHistory && _groups[lastIdx].Keys.Count > 1)
                 {
                     _groups[lastIdx].ArchivedAtMs = nowMs;
                     var cloneKeys = _groups[lastIdx].Keys
@@ -443,7 +455,7 @@ namespace Keyviz.Services
             else
             {
                 var item = new KeyEventItem(keyName, nowMs, gamepadButton);
-                if (lastIdx < 0 || !_groups[lastIdx].Keys.Any(k => _pressedKeysSet.Contains(k.Name)))
+                if (lastIdx < 0 || !_groups[lastIdx].Keys.Any(k => !k.IsReleased && _pressedKeysSet.Contains(k.Name)))
                 {
                     if (showHistory)
                     {
@@ -458,10 +470,11 @@ namespace Keyviz.Services
                 }
                 else
                 {
-                    if (showHistory && _groups[lastIdx].Keys.Any(k => !_pressedKeysSet.Contains(k.Name)))
+                    if (showHistory && _groups[lastIdx].Keys.Any(k => k.IsReleased || !_pressedKeysSet.Contains(k.Name)))
                     {
                         _groups[lastIdx].ArchivedAtMs = nowMs;
-                        var heldKeys = _groups[lastIdx].Keys.Where(k => _pressedKeysSet.Contains(k.Name)).ToList();
+                        var heldKeys = _groups[lastIdx].Keys.Where(k => !k.IsReleased && _pressedKeysSet.Contains(k.Name))
+                            .Select(k => new KeyEventItem(k.Name, nowMs, k.GamepadButton)).ToList();
                         heldKeys.Add(item);
                         _groups.Add(new KeyGroup { Id = _nextGroupId++, CreatedAtMs = nowMs, Keys = heldKeys });
                     }

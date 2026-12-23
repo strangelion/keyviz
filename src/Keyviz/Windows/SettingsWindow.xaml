@@ -1682,7 +1682,8 @@
                                     </UniformGrid>
                                 </Grid>
                                 <CheckBox x:Name="KcShowSymbolCheck" Content="显示数字键副符号 (!@#$)" Margin="0,4" Click="Keycap_Changed"/>
-                                <CheckBox x:Name="KcShowCountCheck" Content="显示连击次数 (×N)" Margin="0,4" Click="Keycap_Changed"/>
+                                <CheckBox x:Name="KcShowCountCheck" Content="合并重复按键并显示次数（×N）" Margin="0,4" Click="Keycap_Changed"/>
+                                <TextBlock Text="关闭后，每次松开再按都会新增一颗键帽，例如 U  U  U。" Style="{StaticResource RowDesc}"/>
                             </StackPanel>
                         </Border>
 

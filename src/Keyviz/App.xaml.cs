@@ -447,9 +447,9 @@ namespace Keyviz
                     return new ObsKeycapItem(
                         info.ShortLabel ?? info.Label,
                         info.Glyph,
-                        k.PressedCount,
+                        cfg.Keycap.ShowPressCount ? k.PressedCount : 1,
                         KeyMaps.IsModifier(k.Name),
-                        _stateManager.PressedKeys.Contains(k.Name),
+                        !g.ArchivedAtMs.HasValue && !k.IsReleased && _stateManager.PressedKeys.Contains(k.Name),
                         svg);
                 }).ToArray())).ToArray();
 

@@ -119,7 +119,8 @@ namespace Keyviz.Models
     {
         public string Name { get; }
         public int PressedCount { get; set; }
-        public long LastPressedAtMs { get; set; }
+        public long LastPressedAtMs { get; private set; }
+        public bool IsReleased { get; private set; }
         public bool IsModifier { get; }
         public bool IsGamepad { get; }
         public GamepadButton? GamepadButton { get; }
@@ -137,8 +138,15 @@ namespace Keyviz.Models
             IsMouse = KeyMaps.IsMouseKey(name);
         }
 
+        public void Release(long nowMs)
+        {
+            IsReleased = true;
+            LastPressedAtMs = nowMs;
+        }
+
         public void Press(long nowMs)
         {
+            IsReleased = false;
             PressedCount += 1;
             LastPressedAtMs = nowMs;
         }

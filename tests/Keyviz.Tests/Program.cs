@@ -35,6 +35,7 @@ namespace Keyviz.Tests
             Run("InputStateManager gaming filter allows WASD/Space/Mouse", TestGamingFilter);
             Run("InputStateManager gamepad button bypasses keyboard modifier filter", TestGamepadStreamBypass);
             Run("InputStateManager repeat key increments PressedCount", TestRepeatKeyCount);
+            Run("Split repeats create independent keycaps, preserve chords and expire separately", TestSplitRepeats);
             Run("InputStateManager mouse drag threshold replaces Left with Drag", TestMouseDragThreshold);
             Run("InputStateManager tick expires after linger even when SettingsOpen", TestLingerTick);
             Run("InputStateManager does not append duplicate Drag onto unrelated group", TestNoDuplicateDrag);
@@ -283,6 +284,53 @@ namespace Keyviz.Tests
             mgr.OnKeyRelease("KeyW", 120);
             mgr.OnKeyPress("KeyW", 150);
             Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys[0].PressedCount == 2, "Repeat press count should be 2");
+        }
+
+        private static void TestSplitRepeats()
+        {
+            foreach (bool history in new[] { false, true })
+            {
+                var cfg = new AppConfig();
+                cfg.General.Filter = "custom";
+                cfg.General.AllowedKeys = new() { "KeyU", "ControlLeft", "Left", "Drag" };
+                cfg.General.ShowEventHistory = history;
+                cfg.General.LingerDurationMs = 500;
+                cfg.Keycap.ShowPressCount = false;
+                var mgr = new InputStateManager(cfg);
+                for (int i = 0; i < 3; i++)
+                {
+                    mgr.OnKeyPress("KeyU", 100 * i);
+                    mgr.OnKeyPress("KeyU", 100 * i + 10);
+                    if (i < 2) mgr.OnKeyRelease("KeyU", 100 * i + 50);
+                }
+                var keys = mgr.Groups.Single().Keys;
+                Assert(keys.Count == 3 && keys.All(k => k.Name == "KeyU" && k.PressedCount == 1), "Three taps produce U U U");
+                Assert(keys[0].IsReleased && keys[1].IsReleased && !keys[2].IsReleased, "Only newest U is down");
+                mgr.Tick(560);
+                Assert(keys.Count == 2 && keys[0].IsReleased, "Oldest U expires while latest U is held");
+                mgr.Tick(900);
+                Assert(keys.Count == 1 && !keys[0].IsReleased, "Held U survives");
+                mgr.OnKeyRelease("KeyU", 901);
+                mgr.Tick(1500);
+                Assert(mgr.Groups.Count == 0, "Released sequence disappears");
+                mgr.OnKeyPress("ControlLeft", 1600);
+                mgr.OnKeyPress("KeyU", 1650);
+                mgr.OnKeyRelease("KeyU", 1700);
+                mgr.OnKeyPress("KeyU", 1750);
+                mgr.OnKeyPress("KeyP", 1780);
+                Assert(mgr.Groups.Single().Keys.Select(k => k.Name).SequenceEqual(new[] { "ControlLeft", "KeyU", "KeyU" }), "Split chord keeps one prefix and filters P");
+                cfg.Keycap.ShowPressCount = true;
+                mgr.RefreshStreamFilter(cfg);
+                Assert(mgr.Groups.Single().Keys.Count == 2, "Switching to counts keeps only held keys");
+                mgr.ReleaseAllKeys(1800);
+                cfg.Keycap.ShowPressCount = false;
+                mgr.RefreshStreamFilter(cfg);
+                mgr.OnMouseButtonPress(MouseButtonKind.Left, 1850);
+                mgr.OnMouseButtonRelease(MouseButtonKind.Left, 1870);
+                mgr.OnMouseButtonPress(MouseButtonKind.Left, 1880);
+                mgr.OnMouseMove(500, 500, 1900);
+                Assert(mgr.Groups.Single().Keys.Select(k => k.Name).SequenceEqual(new[] { "Left", "Drag" }), "Only the latest click turns into a drag");
+            }
         }
 
         private static void TestMouseDragThreshold()
@@ -756,6 +804,26 @@ namespace Keyviz.Tests
                         var edge = host.PointToScreen(new Point(0, 0));
                         Assert(edge.X >= area.Left - 1 && edge.X < area.Left + 40 * dpi.DpiScaleX,
                             "Transparent space must not force the keys away from the chosen screen edge");
+
+                        cfg.Keycap.ShowPressCount = false;
+                        cfg.Appearance.Animation = "none";
+                        cfg.Appearance.KeycapEffect = "none";
+                        group.Keys.Clear();
+                        group.Keys.Add(new KeyEventItem("ControlLeft", now));
+                        for (int i = 0; i < 100; i++)
+                        {
+                            var tap = new KeyEventItem("KeyU", now + i);
+                            if (i != 99) tap.Release(now + i);
+                            group.Keys.Add(tap);
+                        }
+                        Render();
+                        root = (Border)window.GetGroupVisualRoot(group.Id)!;
+                        layers = (Grid)root.Child;
+                        panel = (StackPanel)((Border)layers.Children[1]).Child;
+                        Assert(panel.Children.Count == 101, "Split taps must bind separate controls");
+                        Assert(panel.Children[0].Visibility == Visibility.Visible &&
+                               panel.Children[100].Visibility == Visibility.Visible, "Preserve Ctrl and the latest U");
+                        Assert(root.ActualWidth * dpi.DpiScaleX <= area.Width, "A long run of taps should fit the monitor");
                     }
                     finally
                     {
