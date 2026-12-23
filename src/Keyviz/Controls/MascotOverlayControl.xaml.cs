@@ -72,11 +72,10 @@ namespace Keyviz.Controls
             {
                 var tile = new Border
                 {
-                    Width = key.Width, Height = 13, CornerRadius = new CornerRadius(3),
+                    Width = key.Width, Height = 13, CornerRadius = new CornerRadius(2),
                     Child = new TextBlock
                     {
-                        RenderTransformOrigin = new Point(.5, .5), RenderTransform = new RotateTransform(180),
-                        Text = key.Label, FontSize = key.Width < 20 && key.Label.Length > 1 ? 7 : 10,
+                        Text = key.Label, FontSize = key.FontSize,
                         FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.Bold,
                         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
                     }
@@ -322,8 +321,10 @@ namespace Keyviz.Controls
                     if (target != null)
                     {
                         var tile = _keys[target];
-                        _targetX = Canvas.GetLeft(tile) + tile.Width / 2;
-                        _targetY = Canvas.GetTop(tile) - 11;
+                        Point edge = KeyboardRotation.Transform(new Point(
+                            Canvas.GetLeft(tile) + tile.Width / 2, Canvas.GetTop(tile) + tile.Height));
+                        _targetX = edge.X;
+                        _targetY = edge.Y - 11;
                     }
                     else (_targetX, _targetY) = (211, 107);
                 }
@@ -373,14 +374,14 @@ namespace Keyviz.Controls
                 MouseArmGroup.Visibility = Visibility.Visible;
 
                 KeyboardArm.Visibility = Visibility.Visible;
-                _mx = _settings.FollowMouseOnPad ? (Math.Clamp(normMouseX, 0, 1) - .5) * 19 : 0;
-                _my = _settings.FollowMouseOnPad ? (Math.Clamp(normMouseY, 0, 1) - .5) * 14 : 0;
+                _mx = _settings.FollowMouseOnPad ? (Math.Clamp(normMouseX, 0, 1) - .5) * 12 : 0;
+                _my = _settings.FollowMouseOnPad ? (Math.Clamp(normMouseY, 0, 1) - .5) * 11 : 0;
                 _mouseDown = mouseAny;
                 _leftClick = mouseL;
                 _rightClick = mouseR;
                 if (mouseL) _leftToeUntil = nowMs + 100;
                 if (mouseR) _rightToeUntil = nowMs + 100;
-                MiniWheel.Stroke = wheelDir != 0 || pressedMouseButtons.Contains(MouseButtonKind.Middle) ? _accentBrush : Brushes.DarkSlateBlue;
+                MiniWheel.Stroke = wheelDir != 0 || pressedMouseButtons.Contains(MouseButtonKind.Middle) ? _accentBrush : Brushes.LightSteelBlue;
                 MiniMouseLmb.Fill = mouseL ? _accentBrush : _mouseIdleBrush;
                 MiniMouseRmb.Fill = mouseR ? _accentBrush : _mouseIdleBrush;
                 if (!_animating && !IsUsingCustomSprites && IsLoaded)

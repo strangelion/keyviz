@@ -1040,11 +1040,18 @@ namespace Keyviz.Tests
                         }
 
                         var tiles = ((Canvas)ctrl.FindName("KeyDeck")).Children.Cast<Border>().ToArray();
-                        Assert(tiles.All(k => k.Child.RenderTransform is RotateTransform { Angle: 180 }), "All keyboard legends face the pet");
+                        var rotation = (RotateTransform)((Canvas)ctrl.FindName("KeyboardProp")).RenderTransform;
+                        Assert(rotation.Angle == 180 && tiles.Length == 61, "Rotate the whole ANSI board exactly once");
+                        Assert(tiles.All(k => k.Child.RenderTransform.Value.IsIdentity), "Labels inherit the board rotation");
                         var w = MascotKeyboard.Keys.Single(k => k.Id == "KeyW");
                         var p = MascotKeyboard.Keys.Single(k => k.Id == "KeyP");
                         var space = MascotKeyboard.Keys.Single(k => k.Id == "Space");
-                        Assert(w.X > p.X && space.Y < w.Y, "Keyboard faces the pet");
+                        Assert(w.X < p.X && space.Y > w.Y, "Source layout is upright");
+                        var wCenter = rotation.Transform(new Point(w.X + w.Width / 2, w.Y));
+                        var pCenter = rotation.Transform(new Point(p.X + p.Width / 2, p.Y));
+                        Assert(wCenter.X > pCenter.X && wCenter.Y > rotation.Transform(new Point(space.X, space.Y)).Y, "Keyboard faces the pet");
+                        Assert(MascotKeyboard.Keys.Single(k => k.Id == "KeyA").X > MascotKeyboard.Keys.Single(k => k.Id == "KeyQ").X &&
+                               space.Width > w.Width * 6, "Staggered keys and full spacebar width");
                         string[] LitKeys() => tiles.Where(k => k.Opacity == 1).Select(k => ((TextBlock)k.Child).Text).ToArray();
                         long now = Environment.TickCount64;
                         ctrl.UpdateInputState(new[] { "KeyW" }, Array.Empty<MouseButtonKind>(), 0, 0.3, 0.4, ActiveInputMode.Keyboard, null, now);
@@ -1058,7 +1065,9 @@ namespace Keyviz.Tests
                         ctrl.UpdateInputState(Array.Empty<string>(), new[] { MouseButtonKind.Left }, 0, 0.3, 0.4, ActiveInputMode.Keyboard, null, now + 170);
                         var left = (System.Windows.Shapes.Path)ctrl.FindName("MiniMouseLmb");
                         var right = (System.Windows.Shapes.Path)ctrl.FindName("MiniMouseRmb");
-                        Assert(left.Data.Bounds.Left > right.Data.Bounds.Left && left.Data.Bounds.Top >= 160, "Mouse faces the pet");
+                        var mouseRotation = ((Canvas)ctrl.FindName("MouseShell")).RenderTransform;
+                        var leftBounds = mouseRotation.TransformBounds(left.Data.Bounds);
+                        Assert(leftBounds.Left > mouseRotation.TransformBounds(right.Data.Bounds).Left && leftBounds.Top >= 160, "Mouse faces the pet");
                         Assert(left.Fill != right.Fill && LitKeys().Length == 0, "Mouse click does not light the keyboard");
 
                         ctrl.UpdateInputState(new[] { "KeyP" }, Array.Empty<MouseButtonKind>(), 0, 0.7, 0.4, ActiveInputMode.Keyboard, null, now + 200);

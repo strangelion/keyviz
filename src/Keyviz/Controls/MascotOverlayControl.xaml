@@ -109,13 +109,20 @@
                                     <TranslateTransform x:Name="MouseArmTransform"/>
                                 </TransformGroup>
                             </Canvas.RenderTransform>
-                            <Path Data="M 24,157 C 24,137 52,137 52,157 V 165 C 52,186 24,186 24,165 Z" Fill="#515975" Stroke="#302D40" StrokeThickness="2.2"/>
-                            <Path x:Name="MiniMouseLmb" Data="M 50,162 Q 50,175 39,175 V 162 Z"/>
-                            <Path x:Name="MiniMouseRmb" Data="M 37,175 Q 26,175 26,162 H 37 Z"/>
-                            <Path x:Name="MiniWheel" Data="M 38,164 V 171" Stroke="#394564" StrokeThickness="3"/>
+                            <Canvas x:Name="MouseShell">
+                                <Canvas.RenderTransform><RotateTransform Angle="180" CenterX="38" CenterY="162"/></Canvas.RenderTransform>
+                                <Path Data="M 21,156 C 21,132 55,132 55,156 V 168 C 55,191 21,191 21,168 Z" Fill="#525E82" Stroke="#302D40" StrokeThickness="2.2"/>
+                                <Path x:Name="MiniMouseLmb" Data="M 23,162 V 156 Q 23,142 37,141 V 162 Z"/>
+                                <Path x:Name="MiniMouseRmb" Data="M 53,162 V 156 Q 53,142 39,141 V 162 Z"/>
+                                <Path Data="M 38,147 V 157" Stroke="#27283A" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <Path x:Name="MiniWheel" Data="M 38,148 V 156" Stroke="#ACB5D6" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Canvas>
                         </Canvas>
-                        <Path Data="M 78,116 H 257 Q 267,116 267,126 V 189 Q 267,200 257,200 H 78 Q 68,200 68,189 V 126 Q 68,116 78,116 Z" Fill="#39394F" Stroke="#272536" StrokeThickness="2"/>
-                        <Canvas x:Name="KeyDeck"/>
+                        <Canvas x:Name="KeyboardProp" UseLayoutRounding="False" SnapsToDevicePixels="False">
+                            <Canvas.RenderTransform><RotateTransform x:Name="KeyboardRotation" Angle="180" CenterX="167.5" CenterY="158"/></Canvas.RenderTransform>
+                            <Path Data="M 78,116 H 257 Q 267,116 267,126 V 189 Q 267,200 257,200 H 78 Q 68,200 68,189 V 126 Q 68,116 78,116 Z" Fill="#39394F" Stroke="#272536" StrokeThickness="2"/>
+                            <Canvas x:Name="KeyDeck"/>
+                        </Canvas>
                     </Canvas>
                     <Canvas x:Name="MiniGamepadProps" Visibility="Collapsed">
                         <Path x:Name="MiniGpBody"

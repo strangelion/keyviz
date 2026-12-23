@@ -611,13 +611,18 @@ namespace Keyviz.Services
     <g id=""KeyboardMouseProps"">
       <path id=""MousePadShape"" fill=""var(--pad)"" d=""M 23,125 H 55 Q 65,125 65,135 V 181 Q 65,193 53,193 H 21 Q 11,193 12,181 L 15,136 Q 16,125 23,125 Z""/>
       <g id=""MiniMouseGroup"">
-        <path fill=""#515975"" stroke=""#302D40"" stroke-width=""2.2"" d=""M 24,157 C 24,137 52,137 52,157 V 165 C 52,186 24,186 24,165 Z""/>
-        <path id=""MiniMouseLmb"" fill=""none"" d=""M 50,162 Q 50,175 39,175 V 162 Z""/>
-        <path id=""MiniMouseRmb"" fill=""none"" d=""M 37,175 Q 26,175 26,162 H 37 Z""/>
-        <path id=""wheel"" fill=""none"" stroke=""#394564"" stroke-width=""3"" d=""M 38,164 V 171""/>
+        <g id=""MouseShell"" transform=""rotate(180 38 162)"">
+          <path fill=""#525E82"" stroke=""#302D40"" stroke-width=""2.2"" d=""M 21,156 C 21,132 55,132 55,156 V 168 C 55,191 21,191 21,168 Z""/>
+          <path id=""MiniMouseLmb"" d=""M 23,162 V 156 Q 23,142 37,141 V 162 Z""/>
+          <path id=""MiniMouseRmb"" d=""M 53,162 V 156 Q 53,142 39,141 V 162 Z""/>
+          <path fill=""none"" stroke=""#27283A"" stroke-width=""5"" stroke-linecap=""round"" d=""M 38,147 V 157""/>
+          <path id=""wheel"" fill=""none"" stroke=""#ACB5D6"" stroke-width=""2.5"" stroke-linecap=""round"" d=""M 38,148 V 156""/>
+        </g>
       </g>
-      <path fill=""#39394F"" stroke=""#272536"" stroke-width=""2"" d=""M 78,116 H 257 Q 267,116 267,126 V 189 Q 267,200 257,200 H 78 Q 68,200 68,189 V 126 Q 68,116 78,116 Z""/>
-      <g id=""KeyDeck""/>
+      <g id=""KeyboardProp"" transform=""rotate(180 167.5 158)"">
+        <path fill=""#39394F"" stroke=""#272536"" stroke-width=""2"" d=""M 78,116 H 257 Q 267,116 267,126 V 189 Q 267,200 257,200 H 78 Q 68,200 68,189 V 126 Q 68,116 78,116 Z""/>
+        <g id=""KeyDeck""/>
+      </g>
     </g>
     <g id=""MouseArmGroup"">
       <line id=""mouseOutline"" x1=""70"" y1=""107"" x2=""38"" y2=""146"" stroke=""var(--stroke)"" stroke-width=""30"" stroke-linecap=""round""/>
@@ -654,13 +659,12 @@ const tiles = new Map();
 for (const key of __LAYOUT__) {
   const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
   const text = document.createElementNS('http://www.w3.org/2000/svg','text');
-  for (const [prop,value] of Object.entries({x:key.x,y:key.y,width:key.width,height:13,rx:3}))
+  for (const [prop,value] of Object.entries({x:key.x,y:key.y,width:key.width,height:13,rx:2}))
     rect.setAttribute(prop,value);
   text.setAttribute('x', key.x+key.width/2);
-  text.setAttribute('y', key.y+10);
+  text.setAttribute('y', key.y+6.5+key.fontSize*.34);
   text.setAttribute('text-anchor','middle');
-  text.style.font = 'bold '+(key.width < 20 && key.label.length > 1 ? 7 : 10)+'px Segoe UI, sans-serif';
-  text.setAttribute('transform','rotate(180 '+(key.x+key.width/2)+' '+(key.y+6.5)+')');
+  text.style.font = 'bold '+key.fontSize+'px Segoe UI, sans-serif';
   text.textContent = key.label;
   byId('KeyDeck').append(rect,text);
   tiles.set(key.id,{rect,text,key});
@@ -727,14 +731,16 @@ function render(s) {
   if (leftDown) leftUntil = performance.now()+100;
   if (rightDown) rightUntil = performance.now()+100;
   mouseDown = mBtns.length > 0 || !!s.wheelDirection;
-  mouseX = s.mascotFollowMouse ? ((s.mouseNormX??.5)-.5)*19 : 0;
-  mouseY = s.mascotFollowMouse ? ((s.mouseNormY??.5)-.5)*14 : 0;
+  mouseX = s.mascotFollowMouse ? ((s.mouseNormX??.5)-.5)*12 : 0;
+  mouseY = s.mascotFollowMouse ? ((s.mouseNormY??.5)-.5)*11 : 0;
   const idle = cyber?'#334155':shiba?'#ebdfce':'#e9edf3';
   const target = keys.find(k=>!held.has(k) && tiles.has(k)) || keys.find(k=>tiles.has(k));
   if (target) {
     const {key} = tiles.get(target);
-    tx=key.x+key.width/2;
-    ty=key.y-11;
+    const rotation = byId('KeyboardProp').transform.baseVal.getItem(0).matrix;
+    const edge = new DOMPoint(key.x+key.width/2,key.y+13).matrixTransform(rotation);
+    tx=edge.x;
+    ty=edge.y-11;
   } else if(keys.length) { tx=211; ty=107; }
   held = new Set(keys);
   if (keys.length) downUntil=performance.now()+95;
@@ -757,7 +763,7 @@ function render(s) {
   show('KeyboardArm',!gamepad);
   show('MouseArmGroup',!gamepad);
   show('gpProps',gamepad);
-  byId('wheel').setAttribute('stroke',mBtns.includes('Middle')||s.wheelDirection?accent:'#394564');
+  byId('wheel').setAttribute('stroke',mBtns.includes('Middle')||s.wheelDirection?accent:'#ACB5D6');
   byId('MiniMouseLmb').setAttribute('fill',mBtns.includes('Left')?accent:idle);
   byId('MiniMouseRmb').setAttribute('fill',mBtns.includes('Right')?accent:idle);
   const gp = s.gamepadButtons||[];
