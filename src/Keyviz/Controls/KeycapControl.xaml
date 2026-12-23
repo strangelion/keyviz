@@ -16,15 +16,27 @@
             </Border.RenderTransform>
         </Border>
 
-        <Border x:Name="SpaceWaveEcho"
+        <Border x:Name="RippleEcho"
                 IsHitTestVisible="False"
                 Opacity="0"
                 BorderThickness="2"
                 RenderTransformOrigin="0.5,0.5">
             <Border.RenderTransform>
-                <ScaleTransform x:Name="SpaceWaveEchoScale"/>
+                <ScaleTransform x:Name="RippleEchoScale"/>
             </Border.RenderTransform>
         </Border>
+
+        <Canvas IsHitTestVisible="False">
+            <Path x:Name="SparkRays"
+                  Data="M 10,10 L 2,2 M 8,20 L 0,17 M 20,8 L 17,0 M 90,10 L 98,2 M 92,20 L 100,17 M 80,8 L 83,0 M 10,50 L 2,58 M 8,40 L 0,43 M 20,52 L 17,60 M 90,50 L 98,58 M 92,40 L 100,43 M 80,52 L 83,60"
+                  Width="{Binding ActualWidth, ElementName=OuterShell}" Height="{Binding ActualHeight, ElementName=OuterShell}"
+                  Stretch="Fill" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                <Path.RenderTransform>
+                    <ScaleTransform x:Name="SparkScale"/>
+                </Path.RenderTransform>
+            </Path>
+        </Canvas>
 
         <!-- Outer sculpted shell -->
         <Border x:Name="OuterShell" CornerRadius="10" Margin="0" RenderTransformOrigin="0.5,0.5">
@@ -47,6 +59,8 @@
                             CornerRadius="8"
                             IsHitTestVisible="False"
                             Visibility="Collapsed"/>
+
+                    <Border x:Name="ImpactFlash" IsHitTestVisible="False" Opacity="0"/>
 
                     <!-- Main keycap content -->
                     <Grid x:Name="ContentGrid" Margin="12,6">

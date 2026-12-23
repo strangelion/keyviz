@@ -1460,6 +1460,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <TextBlock Text="键帽流" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"/>
             <TabControl Grid.Row="1" x:Name="KeycapTabs" SelectedIndex="1" Style="{StaticResource SettingsTabs}" SelectionChanged="KeycapTabs_SelectionChanged">
@@ -1526,23 +1527,13 @@
                         </Border>
                     </StackPanel>
                 </TabItem>
-                <TabItem Header="外观与动效">
+                <TabItem x:Name="KeycapStyleTab" Header="键帽外观">
                     <StackPanel Margin="0,12,0,0">
-                        <Border Style="{StaticResource CardStyle}" Padding="12">
-                            <StackPanel>
-                                <DockPanel LastChildFill="True">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" x:Name="KeycapPreviewReplay" Content="播放动效" Padding="9,4" Click="ReplayAnimPreview_Click"/>
-                                    <TextBlock Text="实时预览" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <Viewbox StretchDirection="DownOnly" MaxHeight="138" Margin="18,20">
-                                <StackPanel x:Name="KeycapPreviewHost" Orientation="Horizontal" HorizontalAlignment="Center"/>
-                            </Viewbox>
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Text="风格与配色" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="键帽风格" Style="{StaticResource SectionTitle}"/>
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
+                                <CheckBox x:Name="KcTransparentFillCheck" Content="透明键帽流（保留文字、边框和特效）" Margin="0,4" Click="Keycap_Changed"/>
+                                <CheckBox x:Name="KcHighlightModCheck" Content="高亮修饰键 (Ctrl / Shift / Alt / Win)" Margin="0,4" Click="Keycap_Changed"/>
                                 <Grid Margin="0,5">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -1575,66 +1566,7 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="入场与击键动效" Style="{StaticResource SectionTitle}"/>
-                        <Border Style="{StaticResource CardStyle}">
-                            <StackPanel>
-                                <Grid Margin="0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="进入动画" Style="{StaticResource RowLabel}"/>
-                                    <ComboBox Grid.Column="1" x:Name="KcAnimCombo" Width="220" SelectionChanged="KeycapAnimation_Changed">
-                                        <ComboBoxItem Content="无动画 (None)" Tag="none"/>
-                                        <ComboBoxItem Content="淡入淡出 (Fade)" Tag="fade"/>
-                                        <ComboBoxItem Content="缩放弹出 (Zoom)" Tag="zoom"/>
-                                        <ComboBoxItem Content="弹性回弹 (Spring)" Tag="spring"/>
-                                        <ComboBoxItem Content="轻盈上浮 (Float)" Tag="float"/>
-                                        <ComboBoxItem Content="重力坠落 (Drop)" Tag="drop"/>
-                                        <ComboBoxItem Content="横向滑入 (Slide)" Tag="slide"/>
-                                        <ComboBoxItem Content="倾斜弹入 (Pop Tilt)" Tag="pop-tilt"/>
-                                        <ComboBoxItem Content="打字机落键 (Typewriter)" Tag="typewriter"/>
-                                        <ComboBoxItem Content="波浪错落 (Wave)" Tag="wave"/>
-                                    </ComboBox>
-                                </Grid>
-
-                                <Grid Margin="0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="普通键帽特效" Style="{StaticResource RowLabel}"/>
-                                        <TextBlock Text="击键时叠加扫光、波纹或流光边框" Style="{StaticResource RowDesc}"/>
-                                    </StackPanel>
-                                    <ComboBox Grid.Column="1" x:Name="KcEffectCombo" Width="220" SelectionChanged="KeycapAnimation_Changed">
-                                        <ComboBoxItem Content="无特效 (None)" Tag="none"/>
-                                        <ComboBoxItem Content="玻璃扫光 (Shimmer)" Tag="shimmer"/>
-                                        <ComboBoxItem Content="击键波纹 (Ripple)" Tag="ripple"/>
-                                        <ComboBoxItem Content="弹性脉动 (Pulse)" Tag="pulse"/>
-                                        <ComboBoxItem Content="彩虹流光框 (Rainbow Rim)" Tag="rainbow-rim"/>
-                                    </ComboBox>
-                                </Grid>
-
-                                <Grid Margin="0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="动画时长" Style="{StaticResource RowLabel}"/>
-                                        <TextBlock Text="数值越大动画越缓慢柔和" Style="{StaticResource RowDesc}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                        <Slider x:Name="AnimDurSlider" Width="168" Minimum="50" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="KeycapAnimation_SliderChanged"/>
-                                        <TextBlock x:Name="AnimDurVal" Text="220ms" Style="{StaticResource SliderVal}"/>
-                                    </StackPanel>
-                                </Grid>
-                                <CheckBox x:Name="SpaceRippleCheck" Content="空格键按下时显示高亮双波纹" Margin="0,6,0,4" Click="KeycapAnimation_Changed"/>
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Text="文字 (Text)" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="文字" Style="{StaticResource SectionTitle}"/>
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
                                 <Grid Margin="0,6">
@@ -1716,7 +1648,7 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="布局 (Layout)" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="图标与标记" Style="{StaticResource SectionTitle}"/>
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
                                 <CheckBox x:Name="KcShowIconCheck" Content="显示按键图标 (⇧ ⌃ ⌥ ↵)" Margin="0,4" Click="Keycap_Changed"/>
@@ -1737,45 +1669,21 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="颜色 (Color)" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="键帽填充颜色" Style="{StaticResource SectionTitle}"/>
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
-                                <CheckBox x:Name="KcHighlightModCheck" Content="高亮修饰键 (Ctrl / Shift / Alt / Win)" Margin="0,4" Click="Keycap_Changed"/>
-                                <CheckBox x:Name="KcGradientCheck" Content="启用渐变填充" Margin="0,4" Click="Keycap_Changed"/>
+                                <StackPanel x:Name="KcFaceFillPanel">
+                                    <CheckBox x:Name="KcGradientCheck" Content="启用渐变填充" Margin="0,4" Click="Keycap_Changed"/>
 
-                                <Grid Margin="0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="键帽主色 (Primary)" Style="{StaticResource RowLabel}"/>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBox x:Name="KcColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
-                                        <Border x:Name="KcColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
-                                    </StackPanel>
-                                </Grid>
-                                <Grid Margin="0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="键帽辅色 (Secondary)" Style="{StaticResource RowLabel}"/>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBox x:Name="KcSecondaryColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
-                                        <Border x:Name="KcSecondaryColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
-                                    </StackPanel>
-                                </Grid>
-
-                                <StackPanel x:Name="KcModColorPanel">
                                     <Grid Margin="0,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="修饰键主色" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock Grid.Column="0" Text="键帽主色 (Primary)" Style="{StaticResource RowLabel}"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBox x:Name="KcModColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
-                                            <Border x:Name="KcModColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                            <TextBox x:Name="KcColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                            <Border x:Name="KcColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
                                         </StackPanel>
                                     </Grid>
                                     <Grid Margin="0,6">
@@ -1783,17 +1691,42 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="修饰键辅色" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock Grid.Column="0" Text="键帽辅色 (Secondary)" Style="{StaticResource RowLabel}"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBox x:Name="KcModSecondaryColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
-                                            <Border x:Name="KcModSecondaryColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                            <TextBox x:Name="KcSecondaryColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                            <Border x:Name="KcSecondaryColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
                                         </StackPanel>
                                     </Grid>
+
+                                    <StackPanel x:Name="KcModColorPanel">
+                                        <Grid Margin="0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="修饰键主色" Style="{StaticResource RowLabel}"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBox x:Name="KcModColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                                <Border x:Name="KcModColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Margin="0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="修饰键辅色" Style="{StaticResource RowLabel}"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBox x:Name="KcModSecondaryColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
+                                                <Border x:Name="KcModSecondaryColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="边框 (Border)" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="键帽边框" Style="{StaticResource SectionTitle}"/>
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
                                 <CheckBox x:Name="KcBorderEnabledCheck" Content="启用键帽边框" Margin="0,4" Click="Keycap_Changed"/>
@@ -1844,8 +1777,8 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="分组背景 (Background)" Style="{StaticResource SectionTitle}"/>
-                        <Border Style="{StaticResource CardStyle}">
+                        <TextBlock Text="组合底板" Style="{StaticResource SectionTitle}"/>
+                        <Border x:Name="KcBackdropCard" Style="{StaticResource CardStyle}">
                             <StackPanel>
                                 <CheckBox x:Name="KcBgEnabledCheck" Content="启用分组背景条" Margin="0,4" Click="Keycap_Changed"/>
                                 <Grid Margin="0,6">
@@ -1874,6 +1807,70 @@
                                         <Button Style="{StaticResource SwatchBtn}" Background="#AA0F172A" Tag="#AA0F172A" Click="KcBgColorSwatch_Click"/>
                                         <TextBox x:Name="KcBgColorBox" Width="90" LostFocus="Keycap_ColorLostFocus"/>
                                         <Border x:Name="KcBgColorChip" Width="22" Height="22" CornerRadius="6" Margin="6,0,0,0" BorderBrush="#44FFFFFF" BorderThickness="1"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </TabItem>
+                <TabItem x:Name="KeycapEffectsTab" Header="动画与特效">
+                    <StackPanel Margin="0,12,0,0">
+                        <TextBlock Text="入场与击键动效" Style="{StaticResource SectionTitle}"/>
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel>
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="进入动画" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox Grid.Column="1" x:Name="KcAnimCombo" Width="220" SelectionChanged="KeycapAnimation_Changed">
+                                        <ComboBoxItem Content="无动画 (None)" Tag="none"/>
+                                        <ComboBoxItem Content="淡入淡出 (Fade)" Tag="fade"/>
+                                        <ComboBoxItem Content="缩放弹出 (Zoom)" Tag="zoom"/>
+                                        <ComboBoxItem Content="弹性回弹 (Spring)" Tag="spring"/>
+                                        <ComboBoxItem Content="轻盈上浮 (Float)" Tag="float"/>
+                                        <ComboBoxItem Content="重力坠落 (Drop)" Tag="drop"/>
+                                        <ComboBoxItem Content="横向滑入 (Slide)" Tag="slide"/>
+                                        <ComboBoxItem Content="倾斜弹入 (Pop Tilt)" Tag="pop-tilt"/>
+                                        <ComboBoxItem Content="打字机落键 (Typewriter)" Tag="typewriter"/>
+                                        <ComboBoxItem Content="波浪错落 (Wave)" Tag="wave"/>
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="击键特效" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock Text="对当前按键播放选中的特效" Style="{StaticResource RowDesc}"/>
+                                    </StackPanel>
+                                    <ComboBox Grid.Column="1" x:Name="KcEffectCombo" Width="220" SelectionChanged="KeycapAnimation_Changed">
+                                        <ComboBoxItem Content="无特效 (None)" Tag="none"/>
+                                        <ComboBoxItem Content="玻璃扫光 (Shimmer)" Tag="shimmer"/>
+                                        <ComboBoxItem Content="击键波纹 (Ripple)" Tag="ripple"/>
+                                        <ComboBoxItem Content="高亮双波纹" Tag="double-ripple"/>
+                                        <ComboBoxItem Content="弹性脉动 (Pulse)" Tag="pulse"/>
+                                        <ComboBoxItem Content="冲击闪光" Tag="impact"/>
+                                        <ComboBoxItem Content="四角火花" Tag="sparks"/>
+                                        <ComboBoxItem Content="彩虹流光框 (Rainbow Rim)" Tag="rainbow-rim"/>
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="动效时长" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock Text="控制入场和击键特效的播放时长" Style="{StaticResource RowDesc}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Slider x:Name="AnimDurSlider" Width="168" Minimum="50" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="KeycapAnimation_SliderChanged"/>
+                                        <TextBlock x:Name="AnimDurVal" Text="220ms" Style="{StaticResource SliderVal}"/>
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>
@@ -1965,6 +1962,18 @@
                     </StackPanel>
                 </TabItem>
             </TabControl>
+            <Border x:Name="KeycapPreviewCard" Grid.Row="2" Style="{StaticResource CardStyle}" Padding="12" Margin="0,10,0,0">
+                <StackPanel>
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" x:Name="KeycapPreviewReplay"
+                                Content="播放动效" Padding="9,4" Click="ReplayAnimPreview_Click"/>
+                        <TextBlock Text="实时预览" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Viewbox StretchDirection="DownOnly" MaxHeight="84" Margin="14,8">
+                        <StackPanel x:Name="KeycapPreviewHost" Orientation="Horizontal" HorizontalAlignment="Center"/>
+                    </Viewbox>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </Window>

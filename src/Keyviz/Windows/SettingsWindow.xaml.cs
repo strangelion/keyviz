@@ -321,7 +321,7 @@ namespace Keyviz.Windows
 
             // Keycap
             SelectComboTag(KcStyleCombo, cfg.Appearance.KeycapStyle);
-            SpaceRippleCheck.IsChecked = cfg.Keycap.SpaceRippleEnabled;
+            KcTransparentFillCheck.IsChecked = cfg.Keycap.TransparentFill;
             KcTextAlignGrid.SelectedAlignment = cfg.Keycap.TextAlignment;
             KcFontSizeSlider.Value = cfg.Keycap.FontSize;
             KcFontSizeVal.Text = $"{cfg.Keycap.FontSize}px";
@@ -354,6 +354,7 @@ namespace Keyviz.Windows
             SelectComboTag(KcBgStyleCombo, cfg.Keycap.BackgroundStyle);
             KcBgColorBox.Text = cfg.Keycap.BackgroundColor;
             UpdateModifierRowVisibility(cfg.Keycap.HighlightModifier);
+            UpdateKeycapFillControls(cfg.Keycap.TransparentFill);
             UpdateAllColorChips();
             RenderKeycapPreview();
 
@@ -523,30 +524,26 @@ namespace Keyviz.Windows
             repeatedKey.Press(now);
             var items = new[] { new KeyEventItem("ControlLeft", now), repeatedKey, new KeyEventItem("Space", now) };
             var controls = new List<KeycapControl>(items.Length);
-            var ordinaryKeys = new StackPanel { Orientation = Orientation.Horizontal };
+            var keys = new StackPanel { Orientation = Orientation.Horizontal };
             KeycapPreviewHost.Children.Clear();
 
             foreach (var item in items)
             {
-                bool isSpace = KeycapControl.IsSpace(item);
                 var keycap = new KeycapControl
                 {
-                    Margin = new Thickness(item == repeatedKey ? 6 : 0, 0, 0, 0)
+                    Margin = new Thickness(controls.Count > 0 ? 6 : 0, 0, 0, 0)
                 };
                 keycap.Bind(item, cfg, isPressed: item == repeatedKey, GamepadLayoutKind.Xbox);
                 controls.Add(keycap);
-                if (!isSpace) ordinaryKeys.Children.Add(keycap);
+                keys.Children.Add(keycap);
             }
 
-            var normalGroup = GlassBrushes.BuildGroupContainer(
-                ordinaryKeys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7), rainbowRim: effect == "rainbow-rim");
-            var spaceGroup = GlassBrushes.BuildGroupContainer(
-                controls[^1], cfg.Keycap, accent, new Thickness(10, 7, 10, 7), transparent: true);
-            spaceGroup.Margin = new Thickness(16, 0, 0, 0);
-            KeycapPreviewHost.Children.Add(normalGroup);
-            KeycapPreviewHost.Children.Add(spaceGroup);
+            var group = GlassBrushes.BuildGroupContainer(
+                keys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7), rainbowRim: effect == "rainbow-rim");
+            KeycapPreviewHost.Children.Add(group);
 
             if (!animate) return;
+            KeycapPreviewHost.UpdateLayout();
 
             if (animation == "wave")
             {
@@ -555,12 +552,11 @@ namespace Keyviz.Windows
             }
             else
             {
-                KeycapStreamWindow.PlayEntryAnimation(normalGroup, animation, duration);
-                KeycapStreamWindow.PlayEntryAnimation(spaceGroup, animation, duration);
+                KeycapStreamWindow.PlayEntryAnimation(group, animation, duration);
             }
 
             foreach (var keycap in controls)
-                keycap.PlayEffect(effect, accent, duration, cfg.Keycap.SpaceRippleEnabled);
+                keycap.PlayEffect(effect, accent, duration);
         }
 
         private void UpdateStatusReadouts()
@@ -659,6 +655,8 @@ namespace Keyviz.Windows
         private void KeycapTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_loading || !ReferenceEquals(e.Source, sender)) return;
+            KeycapPreviewCard.Visibility = KeycapStyleTab.IsSelected || KeycapEffectsTab.IsSelected
+                ? Visibility.Visible : Visibility.Collapsed;
             if (KeycapTabs.Template.FindName("KeycapTabScroll", KeycapTabs) is ScrollViewer scroll)
                 scroll.ScrollToTop();
         }
@@ -962,7 +960,6 @@ namespace Keyviz.Windows
             {
                 c.Appearance.Animation = GetComboTag(KcAnimCombo, "fade");
                 c.Appearance.KeycapEffect = GetComboTag(KcEffectCombo, "none");
-                c.Keycap.SpaceRippleEnabled = SpaceRippleCheck.IsChecked == true;
             });
             RenderKeycapPreview(animate: true);
         }
@@ -1077,12 +1074,20 @@ namespace Keyviz.Windows
                 c.Keycap.ShowPressCount = KcShowCountCheck.IsChecked == true;
                 c.Keycap.HighlightModifier = highlightMod;
                 c.Keycap.UseGradient = KcGradientCheck.IsChecked == true;
+                c.Keycap.TransparentFill = KcTransparentFillCheck.IsChecked == true;
                 c.Keycap.BorderEnabled = KcBorderEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundEnabled = KcBgEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundStyle = GetComboTag(KcBgStyleCombo, "solid");
             });
             UpdateModifierRowVisibility(highlightMod);
+            UpdateKeycapFillControls(KcTransparentFillCheck.IsChecked == true);
             RenderKeycapPreview();
+        }
+
+        private void UpdateKeycapFillControls(bool transparent)
+        {
+            KcFaceFillPanel.IsEnabled = !transparent;
+            KcBackdropCard.IsEnabled = !transparent;
         }
 
         private void KcCaps_Changed(object sender, RoutedEventArgs e)

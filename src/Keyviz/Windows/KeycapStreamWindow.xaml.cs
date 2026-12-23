@@ -243,15 +243,13 @@ namespace Keyviz.Windows
             string animKind = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
             string effectKind = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             bool animateEnabled = !includeEditBarHeight && animKind != "none";
+            bool playKeyEffect = !includeEditBarHeight && effectKind is not ("none" or "rainbow-rim");
             var accentColor = GlassBrushes.KeycapAccent(cfg.Keycap);
 
             var (hAlign, vAlign) = UiHelpers.ParseAlignment(cfg.Appearance.Alignment);
             KeycapStreamHost.Orientation = isRow ? Orientation.Horizontal : Orientation.Vertical;
 
-            bool showSpaceRipple = !includeEditBarHeight && cfg.Keycap.SpaceRippleEnabled;
             double bleed = includeEditBarHeight ? 0 : LiveAnimBleedDip;
-            if (showSpaceRipple && groups.Any(group => group.Keys.Any(KeycapControl.IsSpace)))
-                bleed = Math.Max(bleed, Math.Ceiling(cfg.Keycap.FontSize * 0.87));
             EditBorder.Margin = new Thickness(bleed);
 
             // Remove expired groups no longer in state list
@@ -278,7 +276,6 @@ namespace Keyviz.Windows
                 if (group.Keys.Count == 0) continue;
 
                 bool isLatestGroup = gi == groups.Count - 1;
-                bool containsSpace = group.Keys.Any(KeycapControl.IsSpace);
                 var groupMargin = new Thickness(isRow && visibleIdx > 0 ? 10 : 0, !isRow && visibleIdx > 0 ? 8 : 0, 0, 0);
                 visibleIdx++;
 
@@ -288,7 +285,6 @@ namespace Keyviz.Windows
                     existing.RootBorder.Margin = groupMargin;
                     existing.RootBorder.HorizontalAlignment = hAlign;
                     existing.Panel.HorizontalAlignment = hAlign;
-                    GlassBrushes.SetGroupTransparency(existing.RootBorder, containsSpace);
 
                     while (existing.Keys.Count > group.Keys.Count)
                     {
@@ -312,10 +308,10 @@ namespace Keyviz.Windows
                             prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout);
                             existing.Keys[ki] = (keyItem.Name, keyItem.PressedCount, prev.Control);
 
-                            if (!includeEditBarHeight && isLatestGroup && (countIncreased || !sameKey))
+                            if (playKeyEffect && isLatestGroup && (countIncreased || !sameKey))
                             {
                                 var ctrl = prev.Control;
-                                pendingStarts.Add(() => ctrl.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs, showSpaceRipple));
+                                pendingStarts.Add(() => ctrl.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs));
                             }
                         }
                         else
@@ -335,8 +331,8 @@ namespace Keyviz.Windows
                                 int dur = cfg.Appearance.AnimationDurationMs;
                                 pendingStarts.Add(() => StartEntryAnimation(target, animKind, dur, 0));
                             }
-                            if (!includeEditBarHeight && isLatestGroup)
-                                pendingStarts.Add(() => keycap.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs, showSpaceRipple));
+                            if (playKeyEffect && isLatestGroup)
+                                pendingStarts.Add(() => keycap.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs));
                         }
                     }
                 }
@@ -369,8 +365,8 @@ namespace Keyviz.Windows
                             int dur = cfg.Appearance.AnimationDurationMs;
                             pendingStarts.Add(() => StartEntryAnimation(target, "wave", dur, stagger));
                         }
-                        if (!includeEditBarHeight && isLatestGroup)
-                            pendingStarts.Add(() => keycap.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs, showSpaceRipple));
+                        if (playKeyEffect && isLatestGroup)
+                            pendingStarts.Add(() => keycap.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs));
                     }
 
                     var groupBorder = GlassBrushes.BuildGroupContainer(
@@ -379,8 +375,7 @@ namespace Keyviz.Windows
                         accentColor,
                         new Thickness(10, 7, 10, 7),
                         rainbowRim: effectKind == "rainbow-rim",
-                        animateRainbow: !includeEditBarHeight,
-                        transparent: containsSpace);
+                        animateRainbow: !includeEditBarHeight);
                     groupBorder.Margin = groupMargin;
                     groupBorder.HorizontalAlignment = hAlign;
 
@@ -547,7 +542,7 @@ namespace Keyviz.Windows
               .Append(cfg.Keycap.BorderRadius).Append('|')
               .Append(cfg.Keycap.HighlightModifier).Append('|').Append(cfg.Keycap.ModifierColor).Append('|')
               .Append(cfg.Keycap.ShowIcon).Append('|').Append(cfg.Keycap.ShowSymbol).Append('|')
-              .Append(cfg.Keycap.ShowPressCount).Append('|').Append(cfg.Keycap.SpaceRippleEnabled).Append('|')
+              .Append(cfg.Keycap.ShowPressCount).Append('|').Append(cfg.Keycap.TransparentFill).Append('|')
               .Append(cfg.Keycap.ModifierSecondaryColor).Append('|').Append(cfg.Keycap.ModifierTextColor).Append('|').Append(cfg.Keycap.ModifierBorderColor).Append('|')
               .Append(cfg.Gamepad.Layout).Append('|').Append(cfg.Gamepad.UseFaceButtonColors).Append('|').Append(cfg.Gamepad.AccentColor).Append('|')
               .Append(cfg.Keycap.Caps).Append('|').Append(cfg.Keycap.Variant).Append('|')

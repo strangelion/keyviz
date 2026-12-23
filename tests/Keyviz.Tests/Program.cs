@@ -64,7 +64,7 @@ namespace Keyviz.Tests
             Run("EditPositionTarget scopes visibility per panel including when disabled or HideHudOnStartup", TestEditPositionTargetVisibility);
             Run("Frosted glass materials, neon/capsule keycaps, and stream effects work cleanly (STA)", TestFrostedGlassAndEffects);
             Run("KeycapStreamWindow reuses visual tree across KeyUp and adds transparent animation bleed (STA)", TestKeycapStreamReusesVisualsOnKeyUp);
-            Run("Keyboard Space stays transparent and plays a two-ring effect (STA)", TestTransparentSpace);
+            Run("Keycap transparency and effects apply to the whole group, including Space (STA)", TestKeycapTransparencyAndEffects);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -1382,12 +1382,13 @@ namespace Keyviz.Tests
             if (error != null) throw error;
         }
 
-        private static void TestTransparentSpace()
+        private static void TestKeycapTransparencyAndEffects()
         {
-            var defaults = ConfigService.Deserialize("""{"keycap":{}}""")!;
-            Assert(defaults.Keycap.SpaceRippleEnabled, "Older configurations must enable the Space ripple by default");
-            defaults.Keycap.SpaceRippleEnabled = false;
-            Assert(!ConfigService.Deserialize(ConfigService.Serialize(defaults))!.Keycap.SpaceRippleEnabled, "The Space ripple preference must roundtrip");
+            var defaults = ConfigService.Deserialize("""{"keycap":{"spaceRippleEnabled":true}}""")!;
+            Assert(!defaults.Keycap.TransparentFill, "An older Space preference must not enable transparent fill");
+            defaults.Keycap.TransparentFill = true;
+            Assert(ConfigService.Deserialize(ConfigService.Serialize(defaults))!.Keycap.TransparentFill,
+                "The transparent fill preference must roundtrip");
 
             Exception? error = null;
             var thread = new Thread(() =>
@@ -1400,7 +1401,7 @@ namespace Keyviz.Tests
                     {
                         var cfg = new AppConfig();
                         cfg.Appearance.Animation = "none";
-                        cfg.Appearance.KeycapEffect = "none";
+                        cfg.Appearance.KeycapEffect = "rainbow-rim";
                         cfg.Appearance.KeycapStyle = "neon";
                         cfg.Keycap.BackgroundStyle = "aurora";
                         var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
@@ -1411,37 +1412,51 @@ namespace Keyviz.Tests
                         var root = (Border)window.GetGroupVisualRoot(group.Id)!;
                         var layers = (Grid)root.Child;
                         var backdrop = (Border)layers.Children[0];
-                        Assert(backdrop.Visibility == Visibility.Visible, "An ordinary key group must keep its configured backdrop");
+                        var rainbowRim = backdrop.BorderBrush;
+                        Assert(rainbowRim is LinearGradientBrush { HasAnimatedProperties: true }, "The group must have an animated rainbow rim");
 
                         group.Keys.Add(space);
                         window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
                         Assert(ReferenceEquals(window.GetGroupVisualRoot(group.Id), root), "Adding Space must preserve the group visual");
-                        Assert(backdrop.Visibility == Visibility.Hidden, "A group with Space must expose the desktop through the Space slot");
+                        Assert(backdrop.Visibility == Visibility.Visible && ReferenceEquals(rainbowRim, backdrop.BorderBrush),
+                            "Adding Space must keep the group's backdrop and its running rainbow animation");
 
+                        cfg.Keycap.TransparentFill = true;
+                        window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
+                        backdrop = (Border)layers.Children[0];
+                        Assert(backdrop.Background == Brushes.Transparent && backdrop.Child == null &&
+                               backdrop.BorderBrush is LinearGradientBrush { HasAnimatedProperties: true },
+                            "Transparent fill must remove all backdrop fill layers and keep the rainbow rim");
                         var panel = (StackPanel)((Border)layers.Children[1]).Child;
-                        var cap = (KeycapControl)panel.Children[1];
-                        Assert(cap.HasVectorIcon, "Transparent Space still has its key icon");
-                        Assert(((Border)cap.FindName("OuterShell")).Background == Brushes.Transparent &&
-                               ((Border)cap.FindName("InnerFace")).Background == Brushes.Transparent,
-                               "Space must not inherit the neon cap fill");
+                        foreach (KeycapControl cap in panel.Children)
+                        {
+                            Assert(((Border)cap.FindName("OuterShell")).Background == Brushes.Transparent &&
+                                   ((Border)cap.FindName("InnerFace")).Background == Brushes.Transparent,
+                                   "All keycaps must have transparent fill");
+                        }
 
-                        var ring = (Border)cap.FindName("RippleRing");
-                        var echo = (Border)cap.FindName("SpaceWaveEcho");
-                        Assert(ring.HasAnimatedProperties && echo.HasAnimatedProperties, "Space must start both rings even with ordinary effects disabled");
+                        foreach (var (effect, layer) in new[]
+                        {
+                            ("double-ripple", "RippleEcho"), ("impact", "ImpactFlash"), ("sparks", "SparkRays")
+                        })
+                        {
+                            cfg.Appearance.KeycapEffect = effect;
+                            window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                            layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
+                            panel = (StackPanel)((Border)layers.Children[1]).Child;
+                            foreach (KeycapControl cap in panel.Children)
+                                Assert(((UIElement)cap.FindName(layer)).HasAnimatedProperties,
+                                    $"{effect} must animate both ordinary keys and Space");
+                        }
 
-                        group.Keys.Remove(space);
-                        window.Render(new[] { group }, new[] { "ControlLeft" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
-                        Assert(backdrop.Visibility == Visibility.Visible, "Removing Space must restore the ordinary backdrop");
-
-                        cfg.Keycap.SpaceRippleEnabled = false;
-                        group.Keys.Add(space);
+                        cfg.Appearance.KeycapEffect = "none";
                         window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
                         layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
                         panel = (StackPanel)((Border)layers.Children[1]).Child;
-                        cap = (KeycapControl)panel.Children[1];
-                        Assert(!((Border)cap.FindName("RippleRing")).HasAnimatedProperties &&
-                               !((Border)cap.FindName("SpaceWaveEcho")).HasAnimatedProperties,
-                               "Disabling the Space ripple must suppress both rings");
+                        var spaceCap = (KeycapControl)panel.Children[1];
+                        Assert(!((Border)spaceCap.FindName("RippleRing")).HasAnimatedProperties,
+                            "Space must honor the absence of a selected effect");
                     }
                     finally
                     {

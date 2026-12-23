@@ -141,7 +141,7 @@ namespace Keyviz.Helpers
 
         public static void ApplyGroupBackground(Border groupBorder, KeycapSettings kc, Color accentColor, bool setPadding = true)
         {
-            if (!kc.BackgroundEnabled)
+            if (!kc.BackgroundEnabled || kc.TransparentFill)
             {
                 groupBorder.Background = Brushes.Transparent;
                 groupBorder.BorderBrush = Brushes.Transparent;
@@ -203,20 +203,19 @@ namespace Keyviz.Helpers
             Color accentColor,
             Thickness contentPadding,
             bool rainbowRim = false,
-            bool animateRainbow = true,
-            bool transparent = false)
+            bool animateRainbow = true)
         {
-            // The backdrop and keycaps are siblings so hiding the plate preserves active key animations.
             var layers = new Grid();
             var backdrop = new Border { IsHitTestVisible = false };
             ApplyGroupBackground(backdrop, kc, accentColor, setPadding: false);
-            if (kc.BackgroundEnabled && rainbowRim)
+            if (rainbowRim)
             {
+                backdrop.CornerRadius = new CornerRadius(Math.Max(6, kc.BorderRadius + 4));
                 backdrop.BorderBrush = CreateAnimatedRainbowRimBrush(animate: animateRainbow);
                 backdrop.BorderThickness = new Thickness(1.6);
             }
 
-            if (kc.BackgroundEnabled && IsGlassBackgroundStyle(kc.BackgroundStyle))
+            if (kc.BackgroundEnabled && !kc.TransparentFill && IsGlassBackgroundStyle(kc.BackgroundStyle))
             {
                 double outerRadius = backdrop.CornerRadius.TopLeft;
                 double inset = Math.Max(1.0, backdrop.BorderThickness.Left);
@@ -234,19 +233,11 @@ namespace Keyviz.Helpers
             layers.Children.Add(backdrop);
             layers.Children.Add(new Border
             {
-                Padding = kc.BackgroundEnabled ? contentPadding : new Thickness(0),
+                Padding = kc.BackgroundEnabled || rainbowRim ? contentPadding : new Thickness(0),
                 Margin = backdrop.BorderThickness,
                 Child = content
             });
-            var group = new Border { Child = layers };
-            SetGroupTransparency(group, transparent);
-            return group;
-        }
-
-        internal static void SetGroupTransparency(Border group, bool transparent)
-        {
-            var layers = (Grid)group.Child;
-            layers.Children[0].Visibility = transparent ? Visibility.Hidden : Visibility.Visible;
+            return new Border { Child = layers };
         }
 
         private static DrawingBrush BuildFrostedGrain()

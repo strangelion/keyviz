@@ -64,7 +64,7 @@ namespace Keyviz.Models
         public double CustomY { get; set; } = 0;
         public string Animation { get; set; } = "fade"; // "none" | "fade" | "zoom" | "spring" | "float" | "drop" | "slide" | "pop-tilt" | "typewriter" | "wave"
         public int AnimationDurationMs { get; set; } = 220;
-        public string KeycapEffect { get; set; } = "none"; // "none" | "shimmer" | "ripple" | "pulse" | "rainbow-rim"
+        public string KeycapEffect { get; set; } = "none"; // "none" | "shimmer" | "ripple" | "double-ripple" | "pulse" | "impact" | "sparks" | "rainbow-rim"
         public string KeycapStyle { get; set; } = "lowprofile"; // "minimal" | "laptop" | "lowprofile" | "pbt" | "glass" | "neon" | "capsule"
     }
 
@@ -73,7 +73,7 @@ namespace Keyviz.Models
         public bool ShowIcon { get; set; } = true;
         public bool ShowSymbol { get; set; } = true;
         public bool ShowPressCount { get; set; } = true;
-        public bool SpaceRippleEnabled { get; set; } = true;
+        public bool TransparentFill { get; set; }
         public int FontSize { get; set; } = 30;
         public string Caps { get; set; } = "capitalize"; // "uppercase" | "capitalize" | "lowercase"
         public string Variant { get; set; } = "text-short"; // "icon" | "text" | "text-short"
