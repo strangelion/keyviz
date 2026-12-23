@@ -61,7 +61,7 @@ dotnet run --project tests\Keyviz.Tests\Keyviz.Tests.csproj -c Release
 powershell -File .\scripts\build-installer.ps1
 ```
 
-生成的 `dist\Keyviz-Native-Setup-x64.exe` 包含 .NET Desktop Runtime，可在 Windows x64 上直接安装。安装程序可以通过 Windows 的「已安装的应用」卸载。构建时可用 `-OutputDirectory` 指定输出目录，或用 `-Sign` 复用本机已有的开发签名证书。
+生成的 `dist\Keyviz-Native-Setup-x64.exe` 包含 .NET Desktop Runtime，可在 Windows x64 上直接安装。覆盖安装时，安装程序会等待正在运行的 Keyviz 正常退出后再替换文件。安装程序可以通过 Windows 的「已安装的应用」卸载。构建时可用 `-OutputDirectory` 指定输出目录，或用 `-Sign` 复用本机已有的开发签名证书。
 
 GitHub Actions 会在 Windows 上构建并运行测试。通过后，可在对应运行记录的 Artifacts 区域下载未签名的 x64 安装包。
 

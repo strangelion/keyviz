@@ -33,6 +33,10 @@ jobs:
         shell: pwsh
         run: .\scripts\build-installer.ps1 -IsccPath (.\scripts\prepare-ci-installer.ps1)
 
+      - name: Test installation and upgrade
+        shell: pwsh
+        run: .\scripts\test-ci-installer.ps1 -InstallerPath dist\Keyviz-Native-Setup-x64.exe
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
