@@ -48,7 +48,7 @@ try {
     }
 
     & (Join-Path $PSScriptRoot 'build-installer.ps1') -IsccPath $iscc -OutputDirectory $output -Sign `
-        -SigningThumbprint $signingCert.Thumbprint -TimestampUrl 'https://timestamp.digicert.com' | Out-Null
+        -SigningThumbprint $signingCert.Thumbprint -TimestampUrl 'http://timestamp.digicert.com' | Out-Null
 
     $installerName = "Keyviz-Native-Setup-$version-x64.exe"
     Rename-Item -LiteralPath (Join-Path $output 'Keyviz-Native-Setup-x64.exe') -NewName $installerName

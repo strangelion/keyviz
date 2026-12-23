@@ -67,7 +67,7 @@ GitHub Actions 会在 Windows 上构建并运行测试。通过后，可在对�
 
 ### 自动发布签名版
 
-在发布提交上创建与项目版本一致的版本标签，例如 v2.2.3，并将标签推送至 GitHub。发布工作流运行测试，用 Keyviz 发布证书为应用和安装包签名并验证时间戳，再将安装包和 SHA256 校验文件上传到 Releases。自签名安装包可能触发 Windows 的发布者信任提示。
+在发布提交上创建与项目版本一致的版本标签，例如 v2.2.4，并将标签推送至 GitHub。发布工作流运行测试，用 Keyviz 发布证书为应用和安装包签名并验证时间戳，再将安装包和 SHA256 校验文件上传到 Releases。自签名安装包可能触发 Windows 的发布者信任提示。
 
 配置发布时，将 PFX 的 Base64 内容和密码保存为 release-signing 环境的 KEYVIZ_SIGNING_PFX 和 KEYVIZ_SIGNING_PASSWORD Secrets，将公钥证书指纹保存为 KEYVIZ_SIGNING_THUMBPRINT Variable。该环境只允许 v* 标签部署。
 
