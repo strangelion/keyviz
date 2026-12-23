@@ -13,6 +13,7 @@ namespace Keyviz.Controls
     {
         private bool _hasBoundOnce;
         private bool _lastIsPressed;
+        private bool _hasLiquidGlass;
         private static readonly DropShadowEffect LightTextHalo = CreateTextHalo(Colors.Black);
         private static readonly DropShadowEffect DarkTextHalo = CreateTextHalo(Colors.White);
 
@@ -52,6 +53,7 @@ namespace Keyviz.Controls
         {
             var kc = config.Keycap;
             var style = config.Appearance.KeycapStyle?.ToLowerInvariant() ?? "lowprofile";
+            _hasLiquidGlass = kc.HasLiquidGlass;
 
             bool isGamepad = item.IsGamepad && item.GamepadButton.HasValue;
             Color primaryColor = UiHelpers.ParseColor(kc.Color, Colors.White);
@@ -116,6 +118,9 @@ namespace Keyviz.Controls
                         (byte)Math.Min(255, primaryColor.B + (255 - primaryColor.B) * 0.45));
                 }
             }
+
+            if (_hasLiquidGlass && effectiveTextColor == Color.FromRgb(0x11, 0x11, 0x11))
+                effectiveTextColor = Color.FromRgb(0xF4, 0xF9, 0xFF);
 
             double fontSize = kc.FontSize;
             var textBrush = new SolidColorBrush(effectiveTextColor);
@@ -336,16 +341,33 @@ namespace Keyviz.Controls
                     break;
             }
 
+            if (_hasLiquidGlass)
+            {
+                OuterShell.Background = KeycapLighting.LiquidBody;
+                OuterShell.BorderBrush = KeycapLighting.LiquidRim;
+                OuterShell.BorderThickness = new Thickness(kc.BorderEnabled ? kc.BorderWidth : 0);
+                OuterShell.Padding = new Thickness(1.25);
+                InnerFace.Background = KeycapLighting.LiquidCaustic;
+                InnerFace.BorderBrush = KeycapLighting.LiquidDispersion;
+                InnerFace.BorderThickness = new Thickness(kc.BorderEnabled ? 0.85 : 0);
+            }
+            else if (kc.TransparentFill)
+            {
+                OuterShell.Background = Brushes.Transparent;
+                InnerFace.Background = Brushes.Transparent;
+            }
+
             GlassGrainLayer.CornerRadius = InnerFace.CornerRadius;
             GlassSheen.CornerRadius = InnerFace.CornerRadius;
             ShimmerSurface.CornerRadius = InnerFace.CornerRadius;
             ImpactFlash.CornerRadius = InnerFace.CornerRadius;
+            LiquidReflection.CornerRadius = InnerFace.CornerRadius;
+            WaveGlow.CornerRadius = RippleRing.CornerRadius;
             RippleEcho.CornerRadius = RippleRing.CornerRadius;
+            LiquidReflection.Visibility = _hasLiquidGlass ? Visibility.Visible : Visibility.Collapsed;
 
             if (kc.TransparentFill)
             {
-                OuterShell.Background = Brushes.Transparent;
-                InnerFace.Background = Brushes.Transparent;
                 GlassGrainLayer.Visibility = Visibility.Collapsed;
                 GlassSheen.Visibility = Visibility.Collapsed;
                 double luminance = 0.299 * effectiveTextColor.R + 0.587 * effectiveTextColor.G + 0.114 * effectiveTextColor.B;
@@ -379,6 +401,9 @@ namespace Keyviz.Controls
 
         internal void PlayEffect(string effectKind, Color accentColor, int durationMs)
         {
+            if (_hasLiquidGlass && effectKind != "shimmer")
+                PlayLiquidReflection(durationMs);
+
             switch (effectKind)
             {
                 case "shimmer":
@@ -402,81 +427,130 @@ namespace Keyviz.Controls
             }
         }
 
+        private void PlayLiquidReflection(int durationMs)
+        {
+            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 110, 280, 550));
+            LiquidReflectionOffset.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-0.48, 0.55, duration)
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            LiquidReflection.BeginAnimation(OpacityProperty, Envelope(duration,
+                (0.00, 0), (0.13, 0.90), (0.44, 0.59), (1.00, 0)));
+        }
+
         public void PlayShimmer(int durationMs)
         {
-            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 160, 260, 620));
-            ShimmerTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-1.0, 1.0, dur)
+            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 225, 355, 780));
+            ShimmerTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-0.95, 0.95, duration)
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
             });
-
-            var opAnim = new DoubleAnimationUsingKeyFrames { Duration = dur, FillBehavior = FillBehavior.Stop };
-            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.0)));
-            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.24)));
-            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.9, KeyTime.FromPercent(0.72)));
-            opAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
-            ShimmerSurface.BeginAnimation(OpacityProperty, opAnim);
+            ShimmerSurface.BeginAnimation(OpacityProperty, Envelope(duration,
+                (0.00, 0), (0.18, 0.78), (0.39, 1), (0.76, 0.86), (1.00, 0)));
         }
 
         public void PlayRipple(Color accentColor, int durationMs)
         {
-            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 160, 320, 640));
-            RippleRing.BorderThickness = new Thickness(2.5);
-            RippleRing.BorderBrush = new SolidColorBrush(Color.FromRgb(accentColor.R, accentColor.G, accentColor.B));
-            AnimateExpansion(RippleRing, RippleScale, 0.98, 1.36, dur);
+            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 250, 410, 750));
+            PlayWave(accentColor, duration);
         }
 
         private void PlayDoubleRipple(Color accentColor, int durationMs)
         {
-            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 350, 480, 950));
-            RippleRing.BorderThickness = new Thickness(3);
-            RippleRing.BorderBrush = new SolidColorBrush(Color.FromRgb(accentColor.R, accentColor.G, accentColor.B));
-            RippleEcho.BorderBrush = Brushes.White;
-            AnimateExpansion(RippleRing, RippleScale, 0.92, 1.55, duration);
-            AnimateExpansion(RippleEcho, RippleEchoScale, 0.78, 1.26, TimeSpan.FromMilliseconds(duration.TotalMilliseconds * 0.75));
+            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 430, 590, 1000));
+            PlayWave(accentColor, duration);
+            var inner = KeycapLighting.Toward(accentColor, Colors.White, 0.58);
+            RippleEcho.BorderBrush = KeycapLighting.EffectRim(inner);
+            AnimateExpansion(RippleEcho, RippleEchoScale, 0.88, 1.34,
+                TimeSpan.FromMilliseconds(duration.TotalMilliseconds * 0.72), delayMs: 68);
+        }
+
+        private void PlayWave(Color accentColor, TimeSpan duration)
+        {
+            RippleRing.BorderThickness = new Thickness(2);
+            RippleRing.BorderBrush = KeycapLighting.EffectRim(accentColor);
+            WaveGlow.BorderBrush = KeycapLighting.EffectRim(accentColor, soft: true);
+            AnimateExpansion(WaveGlow, WaveGlowScale, 1.01, 1.59, duration);
+            AnimateExpansion(RippleRing, RippleScale, 0.96, 1.55, duration);
         }
 
         private void PlayImpactFlash(Color accentColor, int durationMs)
         {
-            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 200, 340, 740));
-            ImpactFlash.Background = new RadialGradientBrush(Colors.White, Color.FromArgb(55, accentColor.R, accentColor.G, accentColor.B));
-            ImpactFlash.BeginAnimation(OpacityProperty, new DoubleAnimation(0.95, 0, duration)
+            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 260, 420, 790));
+            var light = KeycapLighting.Toward(accentColor, Colors.White, 0.77);
+            var flash = new RadialGradientBrush
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
-                FillBehavior = FillBehavior.Stop
-            });
+                Center = new Point(0.48, 0.52),
+                GradientOrigin = new Point(0.44, 0.51),
+                RadiusX = 0.74,
+                RadiusY = 0.74
+            };
+            flash.GradientStops.Add(new GradientStop(KeycapLighting.Alpha(light, 235), 0));
+            flash.GradientStops.Add(new GradientStop(KeycapLighting.Alpha(accentColor, 160), 0.42));
+            flash.GradientStops.Add(new GradientStop(KeycapLighting.Alpha(accentColor, 0), 1));
+            ImpactFlash.Background = flash;
+            ImpactFlash.BeginAnimation(OpacityProperty, Envelope(duration,
+                (0.00, 0), (0.09, 1), (0.25, 0.63), (0.54, 0.19), (1.00, 0)));
+            PlayWave(accentColor, duration);
             PlayPressPulse(durationMs);
         }
 
         private void PlaySparks(Color accentColor, int durationMs)
         {
-            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 240, 380, 780));
-            SparkRays.Stroke = new LinearGradientBrush(Colors.White, Color.FromRgb(accentColor.R, accentColor.G, accentColor.B), new Point(0, 0), new Point(1, 1));
-            AnimateExpansion(SparkRays, SparkScale, 1.06, 1.34, duration);
+            var duration = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 330, 475, 865));
+            SparkRays.Play(accentColor, duration);
+            PlaySparkCore(accentColor, duration);
         }
 
-        private void AnimateExpansion(UIElement visual, ScaleTransform scale, double start, double end, TimeSpan duration)
+        private void PlaySparkCore(Color accentColor, TimeSpan duration)
         {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            visual.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, 0.0, duration)
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
-                FillBehavior = FillBehavior.Stop
-            });
+            var core = KeycapLighting.Toward(accentColor, Colors.White, 0.50);
+            ImpactFlash.Background = new RadialGradientBrush(KeycapLighting.Alpha(core, 155), KeycapLighting.Alpha(core, 0));
+            ImpactFlash.BeginAnimation(OpacityProperty, Envelope(duration,
+                (0.00, 0), (0.10, 0.70), (0.37, 0.19), (0.72, 0), (1.00, 0)));
+        }
+
+        private void AnimateExpansion(UIElement visual, ScaleTransform scale, double start, double end,
+            TimeSpan duration, int delayMs = 0)
+        {
+            var delay = TimeSpan.FromMilliseconds(delayMs);
+            var opacity = Envelope(duration, (0.00, 0), (0.08, 1), (0.40, 0.77), (0.76, 0.34), (1.00, 0));
+            opacity.BeginTime = delay;
+            visual.BeginAnimation(OpacityProperty, opacity);
 
             // Bound the outward travel so wide keycaps still fit in the popup's transparent margin.
-            double endX = Math.Min(end, 1 + 40 / Math.Max(ActualWidth, 1));
-            double endY = Math.Min(end, 1 + 40 / Math.Max(ActualHeight, 1));
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(start, endX, duration) { EasingFunction = ease });
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(start, endY, duration) { EasingFunction = ease });
+            double endX = Math.Min(end, 1 + 41 / Math.Max(ActualWidth, 1));
+            double endY = Math.Min(end, 1 + 41 / Math.Max(ActualHeight, 1));
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(start, endX, duration)
+            {
+                BeginTime = delay,
+                EasingFunction = ease
+            });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(start, endY, duration)
+            {
+                BeginTime = delay,
+                EasingFunction = ease
+            });
+        }
+
+        private static DoubleAnimationUsingKeyFrames Envelope(TimeSpan duration, params (double At, double Value)[] points)
+        {
+            var animation = new DoubleAnimationUsingKeyFrames { Duration = duration, FillBehavior = FillBehavior.Stop };
+            foreach (var (at, value) in points)
+                animation.KeyFrames.Add(new LinearDoubleKeyFrame(value, KeyTime.FromPercent(at)));
+            Timeline.SetDesiredFrameRate(animation, 60);
+            return animation;
         }
 
         public void PlayPressPulse(int durationMs)
         {
-            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 120, 240));
+            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 100, 230, 480));
+            PulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, Envelope(dur,
+                (0.00, 1), (0.14, 1.09), (0.43, 1.025), (0.68, 0.99), (1.00, 1)));
+            PulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, Envelope(dur,
+                (0.00, 1), (0.14, 0.90), (0.43, 1.12), (0.68, 0.99), (1.00, 1)));
             var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.4 };
-            PulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.12, 1.0, dur) { EasingFunction = ease });
-            PulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.12, 1.0, dur) { EasingFunction = ease });
 
             if (CountBadge.Visibility == Visibility.Visible)
             {

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Keyviz.Models
@@ -74,6 +75,10 @@ namespace Keyviz.Models
         public bool ShowSymbol { get; set; } = true;
         public bool ShowPressCount { get; set; } = true;
         public bool TransparentFill { get; set; }
+        public string TransparentMaterial { get; set; } = "clear";
+
+        internal bool HasLiquidGlass =>
+            TransparentFill && string.Equals(TransparentMaterial, "liquid-glass", StringComparison.OrdinalIgnoreCase);
         public int FontSize { get; set; } = 30;
         public string Caps { get; set; } = "capitalize"; // "uppercase" | "capitalize" | "lowercase"
         public string Variant { get; set; } = "text-short"; // "icon" | "text" | "text-short"

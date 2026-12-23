@@ -1532,7 +1532,18 @@
                         <TextBlock Text="键帽风格" Style="{StaticResource SectionTitle}"/>
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
-                                <CheckBox x:Name="KcTransparentFillCheck" Content="透明键帽流（保留文字、边框和特效）" Margin="0,4" Click="Keycap_Changed"/>
+                                <CheckBox x:Name="KcTransparentFillCheck" Content="透明键帽流" Margin="0,4" Click="Keycap_Changed"/>
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="透明材质" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox Grid.Column="1" x:Name="KcTransparentMaterialCombo" Width="220" SelectionChanged="Keycap_Changed">
+                                        <ComboBoxItem Content="清透" Tag="clear"/>
+                                        <ComboBoxItem Content="液态玻璃" Tag="liquid-glass"/>
+                                    </ComboBox>
+                                </Grid>
                                 <CheckBox x:Name="KcHighlightModCheck" Content="高亮修饰键 (Ctrl / Shift / Alt / Win)" Margin="0,4" Click="Keycap_Changed"/>
                                 <Grid Margin="0,5">
                                     <Grid.ColumnDefinitions>
@@ -1849,12 +1860,12 @@
                                     </StackPanel>
                                     <ComboBox Grid.Column="1" x:Name="KcEffectCombo" Width="220" SelectionChanged="KeycapAnimation_Changed">
                                         <ComboBoxItem Content="无特效 (None)" Tag="none"/>
-                                        <ComboBoxItem Content="玻璃扫光 (Shimmer)" Tag="shimmer"/>
-                                        <ComboBoxItem Content="击键波纹 (Ripple)" Tag="ripple"/>
-                                        <ComboBoxItem Content="高亮双波纹" Tag="double-ripple"/>
-                                        <ComboBoxItem Content="弹性脉动 (Pulse)" Tag="pulse"/>
-                                        <ComboBoxItem Content="冲击闪光" Tag="impact"/>
-                                        <ComboBoxItem Content="四角火花" Tag="sparks"/>
+                                        <ComboBoxItem Content="折光扫掠" Tag="shimmer"/>
+                                        <ComboBoxItem Content="渐隐波纹" Tag="ripple"/>
+                                        <ComboBoxItem Content="棱镜双波纹" Tag="double-ripple"/>
+                                        <ComboBoxItem Content="弹性回弹" Tag="pulse"/>
+                                        <ComboBoxItem Content="光核冲击" Tag="impact"/>
+                                        <ComboBoxItem Content="粒子迸发" Tag="sparks"/>
                                         <ComboBoxItem Content="彩虹流光框 (Rainbow Rim)" Tag="rainbow-rim"/>
                                     </ComboBox>
                                 </Grid>
@@ -1969,9 +1980,20 @@
                                 Content="播放动效" Padding="9,4" Click="ReplayAnimPreview_Click"/>
                         <TextBlock Text="实时预览" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <Viewbox StretchDirection="DownOnly" MaxHeight="84" Margin="14,8">
-                        <StackPanel x:Name="KeycapPreviewHost" Orientation="Horizontal" HorizontalAlignment="Center"/>
-                    </Viewbox>
+                    <Border CornerRadius="9" Margin="0,6,0,0" Padding="16,14">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0.20" EndPoint="1,0.84">
+                                <GradientStop Color="#FF182B43" Offset="0"/>
+                                <GradientStop Color="#FF244958" Offset="0.30"/>
+                                <GradientStop Color="#FF344059" Offset="0.56"/>
+                                <GradientStop Color="#FF493A61" Offset="0.80"/>
+                                <GradientStop Color="#FF221C34" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Viewbox StretchDirection="DownOnly" MaxHeight="84">
+                            <StackPanel x:Name="KeycapPreviewHost" Orientation="Horizontal" HorizontalAlignment="Center"/>
+                        </Viewbox>
+                    </Border>
                 </StackPanel>
             </Border>
         </Grid>

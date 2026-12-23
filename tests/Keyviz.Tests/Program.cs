@@ -1386,9 +1386,12 @@ namespace Keyviz.Tests
         {
             var defaults = ConfigService.Deserialize("""{"keycap":{"spaceRippleEnabled":true}}""")!;
             Assert(!defaults.Keycap.TransparentFill, "An older Space preference must not enable transparent fill");
+            Assert(defaults.Keycap.TransparentMaterial == "clear", "Existing configurations should keep the clear material");
             defaults.Keycap.TransparentFill = true;
-            Assert(ConfigService.Deserialize(ConfigService.Serialize(defaults))!.Keycap.TransparentFill,
-                "The transparent fill preference must roundtrip");
+            defaults.Keycap.TransparentMaterial = "liquid-glass";
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(defaults))!;
+            Assert(restored.Keycap.TransparentFill && restored.Keycap.TransparentMaterial == "liquid-glass",
+                "The transparent fill and material preferences must roundtrip");
 
             Exception? error = null;
             var thread = new Thread(() =>
@@ -1434,6 +1437,28 @@ namespace Keyviz.Tests
                             Assert(((Border)cap.FindName("OuterShell")).Background == Brushes.Transparent &&
                                    ((Border)cap.FindName("InnerFace")).Background == Brushes.Transparent,
                                    "All keycaps must have transparent fill");
+                        }
+
+                        cfg.Keycap.TransparentMaterial = "liquid-glass";
+                        window.Render(new[] { group }, new[] { "ControlLeft", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        layers = (Grid)((Border)window.GetGroupVisualRoot(group.Id)!).Child;
+                        backdrop = (Border)layers.Children[0];
+                        Assert(backdrop.Background == Brushes.Transparent &&
+                               backdrop.BorderBrush is LinearGradientBrush { HasAnimatedProperties: true },
+                            "Liquid glass must coexist with the animated rainbow rim and clear group background");
+                        panel = (StackPanel)((Border)layers.Children[1]).Child;
+                        foreach (KeycapControl cap in panel.Children)
+                        {
+                            var shell = (Border)cap.FindName("OuterShell");
+                            var face = (Border)cap.FindName("InnerFace");
+                            Assert(shell.Background is LinearGradientBrush body &&
+                                   body.GradientStops.All(stop => stop.Color.A < 100) &&
+                                   face.Background is RadialGradientBrush caustic &&
+                                   caustic.GradientStops.All(stop => stop.Color.A < 100) &&
+                                   shell.BorderBrush is LinearGradientBrush,
+                                   "Liquid glass must layer a clear body and caustic under a reflective bevel");
+                            Assert(((Border)cap.FindName("LiquidReflection")).HasAnimatedProperties,
+                                "Space and ordinary keys must both play the liquid-glass reflection");
                         }
 
                         foreach (var (effect, layer) in new[]

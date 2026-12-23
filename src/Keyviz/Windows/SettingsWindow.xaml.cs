@@ -322,6 +322,7 @@ namespace Keyviz.Windows
             // Keycap
             SelectComboTag(KcStyleCombo, cfg.Appearance.KeycapStyle);
             KcTransparentFillCheck.IsChecked = cfg.Keycap.TransparentFill;
+            SelectComboTag(KcTransparentMaterialCombo, cfg.Keycap.TransparentMaterial);
             KcTextAlignGrid.SelectedAlignment = cfg.Keycap.TextAlignment;
             KcFontSizeSlider.Value = cfg.Keycap.FontSize;
             KcFontSizeVal.Text = $"{cfg.Keycap.FontSize}px";
@@ -1075,6 +1076,7 @@ namespace Keyviz.Windows
                 c.Keycap.HighlightModifier = highlightMod;
                 c.Keycap.UseGradient = KcGradientCheck.IsChecked == true;
                 c.Keycap.TransparentFill = KcTransparentFillCheck.IsChecked == true;
+                c.Keycap.TransparentMaterial = GetComboTag(KcTransparentMaterialCombo, "clear");
                 c.Keycap.BorderEnabled = KcBorderEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundEnabled = KcBgEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundStyle = GetComboTag(KcBgStyleCombo, "solid");
@@ -1086,6 +1088,7 @@ namespace Keyviz.Windows
 
         private void UpdateKeycapFillControls(bool transparent)
         {
+            KcTransparentMaterialCombo.IsEnabled = transparent;
             KcFaceFillPanel.IsEnabled = !transparent;
             KcBackdropCard.IsEnabled = !transparent;
         }

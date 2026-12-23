@@ -243,7 +243,8 @@ namespace Keyviz.Windows
             string animKind = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
             string effectKind = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             bool animateEnabled = !includeEditBarHeight && animKind != "none";
-            bool playKeyEffect = !includeEditBarHeight && effectKind is not ("none" or "rainbow-rim");
+            bool playKeyEffect = !includeEditBarHeight &&
+                (cfg.Keycap.HasLiquidGlass || effectKind is not ("none" or "rainbow-rim"));
             var accentColor = GlassBrushes.KeycapAccent(cfg.Keycap);
 
             var (hAlign, vAlign) = UiHelpers.ParseAlignment(cfg.Appearance.Alignment);
@@ -543,6 +544,7 @@ namespace Keyviz.Windows
               .Append(cfg.Keycap.HighlightModifier).Append('|').Append(cfg.Keycap.ModifierColor).Append('|')
               .Append(cfg.Keycap.ShowIcon).Append('|').Append(cfg.Keycap.ShowSymbol).Append('|')
               .Append(cfg.Keycap.ShowPressCount).Append('|').Append(cfg.Keycap.TransparentFill).Append('|')
+              .Append(cfg.Keycap.TransparentMaterial).Append('|')
               .Append(cfg.Keycap.ModifierSecondaryColor).Append('|').Append(cfg.Keycap.ModifierTextColor).Append('|').Append(cfg.Keycap.ModifierBorderColor).Append('|')
               .Append(cfg.Gamepad.Layout).Append('|').Append(cfg.Gamepad.UseFaceButtonColors).Append('|').Append(cfg.Gamepad.AccentColor).Append('|')
               .Append(cfg.Keycap.Caps).Append('|').Append(cfg.Keycap.Variant).Append('|')

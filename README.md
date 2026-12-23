@@ -49,6 +49,10 @@ dotnet run --project tests\Keyviz.Tests\Keyviz.Tests.csproj -c Release
 .\dist\Keyviz.exe
 ```
 
+## 键帽流外观
+
+在「键帽流 → 键帽外观」启用透明后，可选择「清透」或「液态玻璃」。液态玻璃借鉴了 [kube.io 的液态玻璃实验](https://kube.io/blog/liquid-glass-css-svg/) 中的边缘反光和分层思路，在原生 WPF 悬浮窗中绘制半透明玻璃、双色边缘和击键时掠过的高光。彩虹流光框可和两种透明材质搭配。
+
 ## Windows 安装包
 
 使用 Inno Setup 6（包含简体中文语言文件）生成当前用户安装包：
