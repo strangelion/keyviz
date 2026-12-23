@@ -63,6 +63,8 @@ powershell -File .\scripts\build-installer.ps1
 
 生成的 `dist\Keyviz-Native-Setup-x64.exe` 包含 .NET Desktop Runtime，可在 Windows x64 上直接安装。安装程序可以通过 Windows 的「已安装的应用」卸载。构建时可用 `-OutputDirectory` 指定输出目录，或用 `-Sign` 复用本机已有的开发签名证书。
 
+GitHub Actions 会在 Windows 上构建并运行测试。通过后，可在对应运行记录的 Artifacts 区域下载未签名的 x64 安装包。
+
 ## 代码签名与本地信任
 
 本仓库提供了自签名 Windows Authenticode 代码签名脚本（私钥仅保存在当前用户的 Windows 证书存储 `Cert:\CurrentUser\My` 中，不会写入仓库）：
