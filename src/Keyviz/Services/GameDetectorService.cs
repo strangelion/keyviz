@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows.Threading;
-using Drawing = System.Drawing;
-using Forms = System.Windows.Forms;
 using Keyviz.Native;
 
 namespace Keyviz.Services
@@ -117,7 +115,7 @@ namespace Keyviz.Services
                 var dispatcher = System.Windows.Application.Current?.Dispatcher;
                 if (dispatcher != null)
                 {
-                    _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(1200), DispatcherPriority.Background, (_, _) => CheckNow(), dispatcher);
+                    _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(3000), DispatcherPriority.Background, (_, _) => CheckNow(), dispatcher);
                     _timer.Start();
                 }
             }
@@ -183,7 +181,7 @@ namespace Keyviz.Services
                         int h = rect.Bottom - rect.Top;
                         if (w > 200 && h > 200)
                         {
-                            var bounds = Forms.Screen.FromRectangle(new Drawing.Rectangle(rect.Left, rect.Top, w, h)).Bounds;
+                            var bounds = DisplayService.GetMonitorBoundsForWindow(hwnd);
                             coversFull = w >= bounds.Width - 4 && h >= bounds.Height - 4;
                         }
                     }

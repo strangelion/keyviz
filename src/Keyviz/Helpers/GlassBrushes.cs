@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Keyviz.Models;
@@ -77,24 +78,38 @@ namespace Keyviz.Helpers
             if (animate)
             {
                 var dur = TimeSpan.FromSeconds(2.8);
-                brush.BeginAnimation(LinearGradientBrush.StartPointProperty, new PointAnimation
+                int fps = RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly ? 24 : 30;
+                var startAnim = new PointAnimation
                 {
                     From = new Point(0, 0),
                     To = new Point(1, 0.2),
                     Duration = dur,
                     AutoReverse = true,
                     RepeatBehavior = RepeatBehavior.Forever
-                });
-                brush.BeginAnimation(LinearGradientBrush.EndPointProperty, new PointAnimation
+                };
+                var endAnim = new PointAnimation
                 {
                     From = new Point(1, 1),
                     To = new Point(0, 0.8),
                     Duration = dur,
                     AutoReverse = true,
                     RepeatBehavior = RepeatBehavior.Forever
-                });
+                };
+                Timeline.SetDesiredFrameRate(startAnim, fps);
+                Timeline.SetDesiredFrameRate(endAnim, fps);
+                brush.BeginAnimation(LinearGradientBrush.StartPointProperty, startAnim);
+                brush.BeginAnimation(LinearGradientBrush.EndPointProperty, endAnim);
             }
             return brush;
+        }
+
+        public static void StopRainbowRimAnimation(Brush? brush)
+        {
+            if (brush is LinearGradientBrush { IsFrozen: false } lgb)
+            {
+                lgb.BeginAnimation(LinearGradientBrush.StartPointProperty, null);
+                lgb.BeginAnimation(LinearGradientBrush.EndPointProperty, null);
+            }
         }
 
         public static LinearGradientBrush CreateGlassTileBackground(bool isLight)

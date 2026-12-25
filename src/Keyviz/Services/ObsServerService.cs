@@ -103,8 +103,32 @@ namespace Keyviz.Services
         private readonly AutoResetEvent _dirtyEvent = new AutoResetEvent(false);
 
         private string _latestJson = JsonSerializer.Serialize(ObsInputSnapshot.Empty, JsonOpts);
+        private Func<ObsInputSnapshot>? _snapshotProvider;
         private string _customSpriteDir = string.Empty;
         private bool _disposed;
+
+        public void SetSnapshotProvider(Func<ObsInputSnapshot>? provider)
+        {
+            lock (_stateLock) _snapshotProvider = provider;
+        }
+
+        private string GetFreshSnapshotJson()
+        {
+            Func<ObsInputSnapshot>? provider;
+            lock (_stateLock) provider = _snapshotProvider;
+            if (provider != null)
+            {
+                try
+                {
+                    var snap = provider();
+                    string fresh = JsonSerializer.Serialize(snap, JsonOpts);
+                    lock (_stateLock) _latestJson = fresh;
+                    return fresh;
+                }
+                catch { }
+            }
+            lock (_stateLock) return _latestJson;
+        }
 
         public bool IsRunning { get; private set; }
         public int ActivePort { get; private set; }
@@ -195,9 +219,13 @@ namespace Keyviz.Services
                 toClose = new List<SseClient>(_clients);
                 _clients.Clear();
             }
-            foreach (var c in toClose) c.Dispose();
             if (toClose.Count > 0)
             {
+                // Dispose sockets off the UI thread so stopping OBS never stalls settings clicks
+                _ = Task.Run(() =>
+                {
+                    foreach (var c in toClose) c.Dispose();
+                });
                 ClientCountChanged?.Invoke(0);
             }
 
@@ -243,7 +271,6 @@ namespace Keyviz.Services
                 {
                     var tcp = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
                     tcp.NoDelay = true;
-                    tcp.LingerState = new LingerOption(true, 2);
                     _ = Task.Run(() => HandleClientAsync(tcp, token), token);
                 }
                 catch (OperationCanceledException)
@@ -312,8 +339,7 @@ namespace Keyviz.Services
 
                     if (path == "/state")
                     {
-                        string json;
-                        lock (_stateLock) json = _latestJson;
+                        string json = GetFreshSnapshotJson();
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json), clientWantsClose, token).ConfigureAwait(false);
                     }
                     else if (path == "/")
@@ -404,8 +430,7 @@ namespace Keyviz.Services
 
             await stream.WriteAsync(header, 0, header.Length, token).ConfigureAwait(false);
 
-            string initJson;
-            lock (_stateLock) initJson = _latestJson;
+            string initJson = GetFreshSnapshotJson();
             var initFrame = Encoding.UTF8.GetBytes($"data: {initJson}\n\n");
             await stream.WriteAsync(initFrame, 0, initFrame.Length, token).ConfigureAwait(false);
             await stream.FlushAsync(token).ConfigureAwait(false);

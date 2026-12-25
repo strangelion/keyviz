@@ -40,6 +40,9 @@ namespace Keyviz.Services
         private readonly Dictionary<(string AppName, string KeyName), long> _lastPressByAppKey = new Dictionary<(string, string), long>();
         private readonly List<InputTelemetryRecord> _records = new List<InputTelemetryRecord>();
         private readonly List<InputTelemetryRecord> _pendingWrite = new List<InputTelemetryRecord>();
+        private bool _recordsLoaded;
+        private int _totalStoredCount;
+        private bool _flushScheduled;
 
         private readonly Timer _flushTimer;
         private IntPtr _cachedHwnd;
@@ -48,6 +51,13 @@ namespace Keyviz.Services
         private bool _disposed;
 
         public string DatabasePath => _dbPath;
+        public int CachedRecordCount
+        {
+            get
+            {
+                lock (_lock) return _records.Count;
+            }
+        }
 
         public InputTelemetryService(
             ConfigService configService,
@@ -68,46 +78,109 @@ namespace Keyviz.Services
             _clockFrequency = clockFrequency ?? Stopwatch.Frequency;
             _utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
 
-            _flushTimer = new Timer(_ => FlushAndMaintain(), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+            _flushTimer = new Timer(_ => FlushAndMaintain(), null, Timeout.Infinite, Timeout.Infinite);
+        }
+
+        private void ScheduleFlushLocked()
+        {
+            if (_disposed || _flushScheduled) return;
+            _flushScheduled = true;
+            try
+            {
+                _flushTimer.Change(3000, Timeout.Infinite);
+            }
+            catch { _flushScheduled = false; }
+        }
+
+        private void LoadRecordsFromDiskLocked()
+        {
+            _records.Clear();
+            _recordsLoaded = true;
+            if (!File.Exists(_dbPath))
+            {
+                _totalStoredCount = 0;
+                return;
+            }
+
+            var intern = new Dictionary<string, string>(StringComparer.Ordinal);
+            string Intern(string? s)
+            {
+                if (string.IsNullOrEmpty(s)) return string.Empty;
+                if (intern.TryGetValue(s, out var existing)) return existing;
+                if (intern.Count < 512) intern[s] = s;
+                return s;
+            }
+
+            try
+            {
+                foreach (var line in File.ReadLines(_dbPath, Encoding.UTF8))
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    try
+                    {
+                        var rec = JsonSerializer.Deserialize<InputTelemetryRecord>(line, JsonOptions);
+                        if (rec != null && !string.IsNullOrEmpty(rec.KeyName))
+                        {
+                            rec.AppName = Intern(rec.AppName);
+                            rec.Device = Intern(rec.Device);
+                            rec.KeyName = Intern(rec.KeyName);
+                            _records.Add(rec);
+                        }
+                    }
+                    catch
+                    {
+                        // Skip corrupt or truncated lines gracefully
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Write($"Telemetry load failed ({_dbPath}): {ex.Message}");
+            }
+
+            _totalStoredCount = _records.Count;
+        }
+
+        private void EnsureLoadedLocked()
+        {
+            FlushLocked();
+            if (!_recordsLoaded)
+            {
+                LoadRecordsFromDiskLocked();
+            }
+        }
+
+        public void ReleaseReadCache()
+        {
+            lock (_lock)
+            {
+                FlushLocked();
+                if (_recordsLoaded)
+                {
+                    _totalStoredCount = _records.Count;
+                }
+                _records.Clear();
+                _records.TrimExcess();
+                _recordsLoaded = false;
+            }
         }
 
         public void LoadAndPrune()
         {
             lock (_lock)
             {
-                _records.Clear();
-                if (!File.Exists(_dbPath)) return;
-
-                try
-                {
-                    foreach (var line in File.ReadLines(_dbPath, Encoding.UTF8))
-                    {
-                        if (string.IsNullOrWhiteSpace(line)) continue;
-                        try
-                        {
-                            var rec = JsonSerializer.Deserialize<InputTelemetryRecord>(line, JsonOptions);
-                            if (rec != null && !string.IsNullOrEmpty(rec.KeyName))
-                            {
-                                _records.Add(rec);
-                            }
-                        }
-                        catch
-                        {
-                            // Skip corrupt or truncated lines gracefully
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    DiagLog.Write($"Telemetry load failed ({_dbPath}): {ex.Message}");
-                }
-
+                LoadRecordsFromDiskLocked();
                 int removed = PruneLocked();
                 if (removed > 0)
                 {
                     RewriteFileAtomicLocked();
                     DiagLog.Write($"Telemetry pruned {removed} expired/excess record(s)");
                 }
+                _totalStoredCount = _records.Count;
+                // Keep zero records pinned in memory during normal background operation
+                _records.Clear();
+                _records.TrimExcess();
+                _recordsLoaded = false;
             }
         }
 
@@ -171,14 +244,20 @@ namespace Keyviz.Services
                     IntervalSameKeyMs = active.IntervalSameKeyMs
                 };
 
-                _records.Add(rec);
                 _pendingWrite.Add(rec);
+                _totalStoredCount++;
+                ScheduleFlushLocked();
 
-                int maxCap = Math.Max(100, _configService.Current.Telemetry.MaxRecords);
-                if (_records.Count > maxCap)
+                if (_recordsLoaded)
                 {
-                    int excess = _records.Count - maxCap;
-                    _records.RemoveRange(0, excess);
+                    _records.Add(rec);
+                    int maxCap = Math.Max(100, _configService.Current.Telemetry.MaxRecords);
+                    if (_records.Count > maxCap)
+                    {
+                        int excess = _records.Count - maxCap;
+                        _records.RemoveRange(0, excess);
+                        _totalStoredCount = _records.Count;
+                    }
                 }
             }
         }
@@ -195,6 +274,7 @@ namespace Keyviz.Services
         {
             lock (_lock)
             {
+                EnsureLoadedLocked();
                 return _records
                     .Select(r => r.AppName)
                     .Where(a => !string.IsNullOrWhiteSpace(a))
@@ -211,6 +291,7 @@ namespace Keyviz.Services
         {
             lock (_lock)
             {
+                EnsureLoadedLocked();
                 var matched = FilterRecordsLocked(appFilter, keyFilter);
                 int count = matched.Count;
 
@@ -269,7 +350,7 @@ namespace Keyviz.Services
         {
             lock (_lock)
             {
-                FlushLocked();
+                EnsureLoadedLocked();
                 int removed = PruneLocked();
                 long maxBytes = Math.Max(1, _configService.Current.Telemetry.MaxFileSizeMb) * 1024L * 1024L;
                 if (removed > 0 || GetFileSizeSafe() > maxBytes)
@@ -277,6 +358,7 @@ namespace Keyviz.Services
                     removed += TrimToFileSizeLocked(maxBytes);
                     RewriteFileAtomicLocked();
                 }
+                _totalStoredCount = _records.Count;
                 return removed;
             }
         }
@@ -286,6 +368,9 @@ namespace Keyviz.Services
             lock (_lock)
             {
                 _records.Clear();
+                _records.TrimExcess();
+                _recordsLoaded = false;
+                _totalStoredCount = 0;
                 _pendingWrite.Clear();
                 _activePresses.Clear();
                 _lastPressByApp.Clear();
@@ -306,6 +391,7 @@ namespace Keyviz.Services
             List<InputTelemetryRecord> rows;
             lock (_lock)
             {
+                EnsureLoadedLocked();
                 rows = FilterRecordsLocked(appFilter, keyFilter);
             }
 
@@ -335,15 +421,25 @@ namespace Keyviz.Services
             if (_disposed) return;
             lock (_lock)
             {
+                _flushScheduled = false;
                 FlushLocked();
                 var cfg = _configService.Current.Telemetry;
                 long maxBytes = Math.Max(1, cfg.MaxFileSizeMb) * 1024L * 1024L;
-                bool needsPrune = _records.Count > cfg.MaxRecords * 1.1 || GetFileSizeSafe() > maxBytes;
+                bool needsPrune = _totalStoredCount > cfg.MaxRecords * 1.1 || GetFileSizeSafe() > maxBytes;
                 if (needsPrune)
                 {
+                    bool wasLoaded = _recordsLoaded;
+                    if (!wasLoaded) LoadRecordsFromDiskLocked();
                     PruneLocked();
                     TrimToFileSizeLocked(maxBytes);
                     RewriteFileAtomicLocked();
+                    _totalStoredCount = _records.Count;
+                    if (!wasLoaded)
+                    {
+                        _records.Clear();
+                        _records.TrimExcess();
+                        _recordsLoaded = false;
+                    }
                 }
             }
         }

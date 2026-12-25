@@ -8,7 +8,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using Forms = System.Windows.Forms;
 using Keyviz.Controls;
 using Keyviz.Helpers;
 using Keyviz.Models;
@@ -35,7 +34,7 @@ namespace Keyviz.Windows
         private bool _isShown;
         private bool _editMode;
         private bool _suppressNextReposition;
-        private Forms.Screen _lastScreen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+        private DisplayInfo _lastDisplay = DisplayService.GetPrimaryDisplay();
         private readonly Dictionary<long, GroupVisualEntry> _activeVisuals = new();
         private string _lastStyleSignature = string.Empty;
         private string _lastRenderSignature = string.Empty;
@@ -105,17 +104,22 @@ namespace Keyviz.Windows
 
         private void ClearActiveVisuals()
         {
+            foreach (var entry in _activeVisuals.Values)
+            {
+                GlassBrushes.StopRainbowRimAnimation(entry.RainbowRim);
+                GlassBrushes.StopRainbowRimAnimation(entry.RootBorder.BorderBrush);
+            }
             _activeVisuals.Clear();
             KeycapStreamHost.Children.Clear();
             _lastStyleSignature = string.Empty;
         }
 
-        public void SetEditMode(bool enabled, AppConfig cfg, Forms.Screen screen, bool forceShow = false)
+        public void SetEditMode(bool enabled, AppConfig cfg, DisplayInfo display, bool forceShow = false)
         {
             CancelFadeOut();
             ClearActiveVisuals();
             _editMode = enabled;
-            _lastScreen = screen;
+            _lastDisplay = display;
             _suppressNextReposition = false;
             EditBorder.Margin = new Thickness(0);
             Focusable = enabled;
@@ -160,7 +164,7 @@ namespace Keyviz.Windows
                 }
             };
             _lastRenderSignature = string.Empty;
-            RenderInternal(sample, new[] { "ControlLeft", "ShiftLeft", "KeyA" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true, includeEditBarHeight: true);
+            RenderInternal(sample, new[] { "ControlLeft", "ShiftLeft", "KeyA" }, cfg, GamepadLayoutKind.Xbox, display, listening: true, includeEditBarHeight: true);
         }
 
         public void Render(
@@ -168,10 +172,10 @@ namespace Keyviz.Windows
             IReadOnlyCollection<string> pressedKeys,
             AppConfig cfg,
             GamepadLayoutKind activeGamepadLayout,
-            Forms.Screen screen,
+            DisplayInfo display,
             bool listening)
         {
-            _lastScreen = screen;
+            _lastDisplay = display;
             if (_editMode) return;
 
             bool shouldShow = listening &&
@@ -211,7 +215,7 @@ namespace Keyviz.Windows
                 return;
             }
 
-            RenderInternal(groups, pressedKeys, cfg, activeGamepadLayout, screen, listening, includeEditBarHeight: false);
+            RenderInternal(groups, pressedKeys, cfg, activeGamepadLayout, display, listening, includeEditBarHeight: false);
         }
 
         private void RenderInternal(
@@ -219,7 +223,7 @@ namespace Keyviz.Windows
             IReadOnlyCollection<string> pressedKeys,
             AppConfig cfg,
             GamepadLayoutKind activeGamepadLayout,
-            Forms.Screen screen,
+            DisplayInfo display,
             bool listening,
             bool includeEditBarHeight)
         {
@@ -263,6 +267,8 @@ namespace Keyviz.Windows
             {
                 if (_activeVisuals.TryGetValue(staleId, out var stale))
                 {
+                    GlassBrushes.StopRainbowRimAnimation(stale.RainbowRim);
+                    GlassBrushes.StopRainbowRimAnimation(stale.RootBorder.BorderBrush);
                     KeycapStreamHost.Children.Remove(stale.RootBorder);
                     _activeVisuals.Remove(staleId);
                 }
@@ -408,7 +414,7 @@ namespace Keyviz.Windows
             var anchor = cfg.Appearance.UseCustomPosition ? HorizontalAlignment.Center : hAlign;
             KeycapStreamHost.HorizontalAlignment = includeEditBarHeight ? hAlign : anchor;
             KeycapStreamHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            var area = screen.WorkingArea;
+            var area = display.WorkingArea;
             var dpi = VisualTreeHelper.GetDpi(this);
             double sx = dpi.DpiScaleX;
             double sy = dpi.DpiScaleY;
@@ -504,6 +510,7 @@ namespace Keyviz.Windows
                 {
                     Win32Native.ShowWindow(_hwnd, Win32Native.SW_SHOWNOACTIVATE);
                     _isShown = true;
+                    _topmostKeeper.NotifyVisibilityChanged();
                 }
             }
 
@@ -527,7 +534,7 @@ namespace Keyviz.Windows
                     var dpi = VisualTreeHelper.GetDpi(this);
                     double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
                     double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
-                    var area = _lastScreen.WorkingArea;
+                    var area = _lastDisplay.WorkingArea;
                     double centerX = Math.Round(((rect.Left + rect.Right) * 0.5 - area.Left) / sx);
                     double bottomY = Math.Round((rect.Bottom - area.Top) / sy);
                     _suppressNextReposition = true;
@@ -613,8 +620,13 @@ namespace Keyviz.Windows
             ClearActiveVisuals();
             _lastRenderSignature = string.Empty;
             if (_hwnd == IntPtr.Zero) return;
+            bool wasShown = _isShown;
             Win32Native.ShowWindow(_hwnd, Win32Native.SW_HIDE);
             _isShown = false;
+            if (wasShown)
+            {
+                _topmostKeeper.NotifyVisibilityChanged();
+            }
         }
 
         internal static void PrepareEntryAnimation(UIElement el, string? animation)

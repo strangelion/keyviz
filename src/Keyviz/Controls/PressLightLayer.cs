@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
 using System.Windows.Shapes;
 using Keyviz.Helpers;
 
@@ -18,6 +19,7 @@ namespace Keyviz.Controls
         private Color _accent;
         private bool _orbit, _aurora, _stars, _ripple, _rainbow, _ticking;
         private int _duration = 660;
+        private long _lastRenderMs;
         private Pen? _rim;
         private Pen _wave = new(Brushes.White, 1.5);
         private RadialGradientBrush _glow = new();
@@ -35,6 +37,7 @@ namespace Keyviz.Controls
             _held.Clear();
             _outlines.Clear();
             _bursts.Clear();
+            GlassBrushes.StopRainbowRimAnimation(_rim?.Brush);
             _rim = null;
             Stop();
             InvalidateVisual();
@@ -90,7 +93,11 @@ namespace Keyviz.Controls
                 Start(target);
             }
             else if (!_held.Remove(target)) return;
-            if (_held.Count == 0) _rim = null;
+            if (_held.Count == 0)
+            {
+                GlassBrushes.StopRainbowRimAnimation(_rim?.Brush);
+                _rim = null;
+            }
             InvalidateVisual();
         }
 
@@ -108,8 +115,18 @@ namespace Keyviz.Controls
             long now = Environment.TickCount64;
             foreach (var (target, start) in _bursts)
                 if (now - start >= _duration) _bursts.Remove(target);
+            if (_bursts.Count == 0)
+            {
+                InvalidateVisual();
+                Stop();
+                return;
+            }
+            if (RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly && now - _lastRenderMs < 30)
+            {
+                return;
+            }
+            _lastRenderMs = now;
             InvalidateVisual();
-            if (_bursts.Count == 0) Stop();
         }
 
         private void Stop()

@@ -43,6 +43,7 @@ namespace Keyviz.Services
 
         private Thread? _pollThread;
         private CancellationTokenSource? _cts;
+        private readonly AutoResetEvent _pollWake = new AutoResetEvent(false);
         private HwndSource? _rawInputSource;
         private CancellationTokenSource? _simCts;
 
@@ -102,6 +103,7 @@ namespace Keyviz.Services
         {
             StopTestSimulation();
             _cts?.Cancel();
+            _pollWake.Set();
             _pollThread?.Join(500);
             _pollThread = null;
             _cts?.Dispose();
@@ -207,7 +209,7 @@ namespace Keyviz.Services
 
                 while (!token.IsCancellationRequested)
                 {
-                    int sleepMs = 500;
+                    int sleepMs = 2000;
                     try
                     {
                         var cfg = _configService.Current.Gamepad;
@@ -288,10 +290,10 @@ namespace Keyviz.Services
                                 }
                             }
 
-                            // Adaptive polling rate to minimize CPU overhead
-                            if (!anyConnected) sleepMs = 500;
+                            // Adaptive polling rate to minimize CPU overhead (wakes immediately via _pollWake on hot-plug)
+                            if (!anyConnected) sleepMs = 2000;
                             else if (nowMs - lastActivityMs <= 2000) sleepMs = 16; // ~60Hz while actively using gamepad
-                            else sleepMs = 50; // 20Hz while connected & idle
+                            else sleepMs = 120; // ~8Hz while connected & idle
                         }
                     }
                     catch
@@ -299,13 +301,13 @@ namespace Keyviz.Services
                         // Keep polling resilient even if a controller disconnects mid-frame
                     }
 
-                    Thread.Sleep(sleepMs);
+                    _pollWake.WaitOne(sleepMs);
                 }
             })
             {
                 IsBackground = true,
                 Name = "Keyviz-XInput-Poll",
-                Priority = ThreadPriority.AboveNormal
+                Priority = ThreadPriority.Normal
             };
             _pollThread.Start();
         }
@@ -361,6 +363,10 @@ namespace Keyviz.Services
             else if (msg == Win32Native.WM_INPUT_DEVICE_CHANGE)
             {
                 int change = wParam.ToInt32();
+                if (change == Win32Native.GIDC_ARRIVAL || change == Win32Native.GIDC_REMOVAL)
+                {
+                    _pollWake.Set();
+                }
                 if (change == Win32Native.GIDC_REMOVAL)
                 {
                     bool removed = false;
@@ -928,6 +934,10 @@ namespace Keyviz.Services
             }
         }
 
-        public void Dispose() => Stop();
+        public void Dispose()
+        {
+            Stop();
+            _pollWake.Dispose();
+        }
     }
 }

@@ -21,6 +21,7 @@ namespace Keyviz
         private GamepadService? _gamepadService;
         private InputTelemetryService? _telemetryService;
         private ObsServerService? _obsServer;
+        private UpdateCheckService? _updateService;
         private GameDetectorService? _gameDetector;
         private TrayService? _trayService;
         private OverlayWindow? _overlayWindow;
@@ -28,6 +29,7 @@ namespace Keyviz
         private bool _listening = true;
         private GamepadSnapshot _latestGamepad = GamepadSnapshot.Disconnected;
         private long _lastObsMousePushMs;
+        private GameKeysFullLayout? _cachedGameKeysLayout;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -78,7 +80,18 @@ namespace Keyviz
             _telemetryService.LoadAndPrune();
 
             _obsServer = new ObsServerService();
+            _obsServer.SetSnapshotProvider(BuildObsSnapshot);
             _obsServer.ApplyConfig(_configService.Current);
+
+            _updateService = new UpdateCheckService();
+            _updateService.CheckCompleted += result =>
+            {
+                if (result.Success)
+                {
+                    _configService?.Update(c => c.General.LastUpdateCheckUtc = DateTime.UtcNow.ToString("O"), saveImmediately: true);
+                }
+                Dispatcher.BeginInvoke(() => _settingsWindow?.ApplyUpdateCheckResult(result));
+            };
 
             _gameDetector = new GameDetectorService();
             _gameDetector.InGameStateChanged += (inGame, _) => Dispatcher.BeginInvoke(() =>
@@ -146,6 +159,7 @@ namespace Keyviz
                 bool obsClients = _obsServer != null && _obsServer.ConnectedClientCount > 0;
                 UpdateMouseMoveTracking();
                 _obsServer?.ApplyConfig(cfg);
+                _cachedGameKeysLayout = null;
                 _overlayWindow?.SetSuppressDesktopForObs(cfg.Obs.Enabled && cfg.Obs.HideDesktopWhenObsConnected && obsClients);
                 _gameDetector?.Configure(cfg.General.HideDesktopOverlaysInGame, cfg.General.GameProcessWhitelist);
                 _overlayWindow?.ApplyConfig();
@@ -262,6 +276,17 @@ namespace Keyviz
                 ParseAndApplyCommand(fullCmd, isStartup: true);
             }
             PublishObsSnapshot();
+
+            if (UpdateCheckService.ShouldRunAutoCheck(_configService.Current.General, DateTime.UtcNow))
+            {
+                string repo = _configService.Current.General.UpdateRepo;
+                var svc = _updateService;
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(4000).ConfigureAwait(false);
+                    if (svc != null) await svc.CheckForUpdatesAsync(repo).ConfigureAwait(false);
+                });
+            }
         }
 
         private void UpdateMouseMoveTracking()
@@ -420,9 +445,15 @@ namespace Keyviz
 
         private void PublishObsSnapshot()
         {
-            if (_obsServer == null || _configService == null || _stateManager == null) return;
+            if (_obsServer == null || !_obsServer.IsRunning || _obsServer.ConnectedClientCount == 0) return;
+            _obsServer.PublishSnapshot(BuildObsSnapshot());
+        }
+
+        private ObsInputSnapshot BuildObsSnapshot()
+        {
+            if (_configService == null || _stateManager == null) return ObsInputSnapshot.Empty;
             var cfg = _configService.Current;
-            var dispBounds = _overlayWindow?.CurrentDisplay?.Bounds ?? System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+            var dispBounds = _overlayWindow?.CurrentDisplay?.Bounds ?? DisplayService.GetPrimaryDisplay().Bounds;
             double normX = Math.Clamp((_stateManager.MouseX - dispBounds.Left) / Math.Max(1.0, dispBounds.Width), 0.0, 1.0);
             double normY = Math.Clamp((_stateManager.MouseY - dispBounds.Top) / Math.Max(1.0, dispBounds.Height), 0.0, 1.0);
 
@@ -453,8 +484,13 @@ namespace Keyviz
                         svg);
                 }).ToArray())).ToArray();
 
-            var sprites = _obsServer.GetAvailableCustomSprites();
-            _obsServer.PublishSnapshot(new ObsInputSnapshot(
+            var sprites = _obsServer?.GetAvailableCustomSprites() ?? Array.Empty<string>();
+            var layout = _cachedGameKeysLayout ??= KeyboardLayout.ComputeGameKeysLayout(
+                cfg.GameKeys.VisibleKeys,
+                cfg.GameKeys.ShowNumberRow,
+                cfg.GameKeys.ShowMouseButtons);
+
+            return new ObsInputSnapshot(
                 _stateManager.PressedKeys.ToArray(),
                 _stateManager.PressedMouseButtons.Select(b => b.ToString()).ToArray(),
                 _stateManager.WheelDirection,
@@ -485,10 +521,10 @@ namespace Keyviz
                 cfg.GameKeys.Theme,
                 cfg.GameKeys.AccentColor,
                 cfg.GameKeys.Opacity,
-                KeyboardLayout.ComputeGameKeysLayout(cfg.GameKeys.VisibleKeys, cfg.GameKeys.ShowNumberRow, cfg.GameKeys.ShowMouseButtons),
+                layout,
                 cfg.Gamepad.Theme,
                 cfg.Gamepad.AccentColor,
-                cfg.Gamepad.UseFaceButtonColors));
+                cfg.Gamepad.UseFaceButtonColors);
         }
 
         private void ToggleListening()
@@ -534,13 +570,14 @@ namespace Keyviz
                 return;
             }
 
-            if (_configService == null || _loc == null || _gamepadService == null || _telemetryService == null || _obsServer == null) return;
+            if (_configService == null || _loc == null || _gamepadService == null || _telemetryService == null || _obsServer == null || _updateService == null) return;
             _settingsWindow = new SettingsWindow(
                 _configService,
                 _loc,
                 _gamepadService,
                 _telemetryService,
                 _obsServer,
+                _updateService,
                 target => ToggleEditMode(target),
                 () => (
                     _inputHook?.IsKeyboardHookActive == true,
@@ -551,7 +588,9 @@ namespace Keyviz
             {
                 _settingsWindow = null;
                 _overlayWindow?.SetSettingsOpen(false);
+                _telemetryService?.ReleaseReadCache();
                 GC.Collect(2, GCCollectionMode.Optimized, false);
+                OverlayWindow.TrimWorkingSet();
             };
             _overlayWindow?.SetSettingsOpen(true);
             _settingsWindow.Show();
@@ -575,6 +614,7 @@ namespace Keyviz
             _gameDetector?.Dispose();
             _telemetryService?.Dispose();
             _obsServer?.Dispose();
+            _updateService?.Dispose();
             _trayService?.Dispose();
             _settingsWindow?.Close();
             _overlayWindow?.Close();
@@ -589,6 +629,7 @@ namespace Keyviz
             _gameDetector?.Dispose();
             _telemetryService?.Dispose();
             _obsServer?.Dispose();
+            _updateService?.Dispose();
             _trayService?.Dispose();
             _ipc?.Dispose();
             base.OnExit(e);

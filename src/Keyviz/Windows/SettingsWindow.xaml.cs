@@ -9,7 +9,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Forms = System.Windows.Forms;
 using Keyviz.Controls;
 using Keyviz.Helpers;
 using Keyviz.Models;
@@ -58,8 +57,10 @@ namespace Keyviz.Windows
         private readonly GamepadService _gamepadService;
         private readonly InputTelemetryService _telemetryService;
         private readonly ObsServerService _obsServer;
+        private readonly UpdateCheckService _updateService;
         private readonly Action<EditPositionTarget> _toggleEditMode;
         private readonly Action? _restartAsAdmin;
+        private string? _latestReleaseUrl;
         private readonly Func<(bool KbHook, bool MsHook, bool TrayOk)>? _statusProvider;
         private readonly DispatcherTimer _statsTimer;
         private readonly DispatcherTimer _mascotTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
@@ -76,6 +77,7 @@ namespace Keyviz.Windows
             GamepadService gamepadService,
             InputTelemetryService telemetryService,
             ObsServerService obsServer,
+            UpdateCheckService updateService,
             Action<EditPositionTarget> toggleEditMode,
             Func<(bool KbHook, bool MsHook, bool TrayOk)>? statusProvider = null,
             Action? restartAsAdmin = null)
@@ -86,6 +88,7 @@ namespace Keyviz.Windows
             _gamepadService = gamepadService;
             _telemetryService = telemetryService;
             _obsServer = obsServer;
+            _updateService = updateService;
             _toggleEditMode = toggleEditMode;
             _statusProvider = statusProvider;
             _restartAsAdmin = restartAsAdmin;
@@ -476,6 +479,22 @@ namespace Keyviz.Windows
 
             PathsText.Text = $"Config:    {_configService.ConfigPath}\nLog:       {DiagLog.FilePath}\nTelemetry: {_telemetryService.DatabasePath}";
 
+            AutoCheckUpdatesCheck.IsChecked = cfg.General.AutoCheckUpdates;
+            UpdateRepoBox.Text = string.IsNullOrWhiteSpace(cfg.General.UpdateRepo)
+                ? UpdateCheckService.DefaultRepoSlug
+                : cfg.General.UpdateRepo;
+            if (_updateService.LastResult != null)
+            {
+                ApplyUpdateCheckResult(_updateService.LastResult);
+            }
+            else if (!string.IsNullOrWhiteSpace(cfg.General.LastUpdateCheckUtc) &&
+                     DateTime.TryParse(cfg.General.LastUpdateCheckUtc, System.Globalization.CultureInfo.InvariantCulture,
+                         System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var lastUtc))
+            {
+                UpdateStatusText.Text = $"上次检查：{lastUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
+                UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            }
+
             _loading = false;
             RefreshTelemetryView();
         }
@@ -774,28 +793,32 @@ namespace Keyviz.Windows
             _toggleEditMode(target);
         }
 
+        private async Task CopyTextWithFeedbackAsync(Button btn, string text)
+        {
+            string original = btn.Tag is string s && btn.Name != null && s.Contains('/')
+                ? "复制"
+                : (btn.Content is string c && c != "已复制 ✓" && c != "复制失败" ? c : "复制");
+            btn.IsEnabled = false;
+            bool ok = await ClipboardHelper.SetTextAsync(text);
+            btn.Content = ok ? "已复制 ✓" : "复制失败";
+            btn.IsEnabled = true;
+            await Task.Delay(1100);
+            btn.Content = original;
+        }
+
         private async void CopyHudOnCmd_Click(object sender, RoutedEventArgs e)
         {
-            Clipboard.SetText(SunshineHudOnBox.Text);
-            CopyHudOnBtn.Content = "已复制 ✓";
-            await Task.Delay(1200);
-            CopyHudOnBtn.Content = "复制";
+            await CopyTextWithFeedbackAsync(CopyHudOnBtn, SunshineHudOnBox.Text);
         }
 
         private async void CopyHudOffCmd_Click(object sender, RoutedEventArgs e)
         {
-            Clipboard.SetText(SunshineHudOffBox.Text);
-            CopyHudOffBtn.Content = "已复制 ✓";
-            await Task.Delay(1200);
-            CopyHudOffBtn.Content = "复制";
+            await CopyTextWithFeedbackAsync(CopyHudOffBtn, SunshineHudOffBox.Text);
         }
 
         private async void CopyUndoCmd_Click(object sender, RoutedEventArgs e)
         {
-            Clipboard.SetText(SunshineUndoBox.Text);
-            CopyUndoBtn.Content = "已复制 ✓";
-            await Task.Delay(1200);
-            CopyUndoBtn.Content = "复制";
+            await CopyTextWithFeedbackAsync(CopyUndoBtn, SunshineUndoBox.Text);
         }
 
         private void RestartAdminBtn_Click(object sender, RoutedEventArgs e)
@@ -1525,14 +1548,14 @@ namespace Keyviz.Windows
 
         private void MascotPickSpriteDir_Click(object sender, RoutedEventArgs e)
         {
-            using var dlg = new Forms.FolderBrowserDialog
+            var dlg = new OpenFolderDialog
             {
-                Description = "选择包含 idle.png / left.png / right.png / mouse.png 的立绘文件夹"
+                Title = "选择包含 idle.png / left.png / right.png / mouse.png 的立绘文件夹"
             };
-            if (dlg.ShowDialog() == Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+            if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
             {
-                MascotSpriteDirBox.Text = dlg.SelectedPath;
-                _configService.Update(c => c.Mascot.CustomSpriteDir = dlg.SelectedPath);
+                MascotSpriteDirBox.Text = dlg.FolderName;
+                _configService.Update(c => c.Mascot.CustomSpriteDir = dlg.FolderName);
                 MascotPreview?.ApplyConfig(_configService.Current.Mascot, editMode: false);
             }
         }
@@ -1580,28 +1603,111 @@ namespace Keyviz.Windows
 
         private void ObsOpenDashboard_Click(object sender, RoutedEventArgs e)
         {
-            try
+            int port = _configService.Current.Obs.Port;
+            if (!_configService.Current.Obs.Enabled)
             {
-                int port = _configService.Current.Obs.Port;
-                if (!_configService.Current.Obs.Enabled)
-                {
-                    ObsEnabledCheck.IsChecked = true;
-                    _configService.Update(c => c.Obs.Enabled = true);
-                    UpdateStatusReadouts();
-                }
-                Process.Start(new ProcessStartInfo { FileName = $"http://127.0.0.1:{port}/", UseShellExecute = true });
+                ObsEnabledCheck.IsChecked = true;
+                _configService.Update(c => c.Obs.Enabled = true);
+                UpdateStatusReadouts();
             }
-            catch { }
+            string url = $"http://127.0.0.1:{port}/";
+            _ = Task.Run(() =>
+            {
+                try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); }
+                catch { }
+            });
         }
 
         private async void ObsCopyUrl_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not Button btn || btn.Tag is not string route) return;
             string url = $"http://127.0.0.1:{_configService.Current.Obs.Port}/{route}";
-            Clipboard.SetText(url);
-            btn.Content = "已复制 ✓";
-            await Task.Delay(1200);
-            btn.Content = "复制";
+            await CopyTextWithFeedbackAsync(btn, url);
+        }
+
+        // Update check handlers
+        private void UpdateSettings_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            bool enabled = AutoCheckUpdatesCheck.IsChecked == true;
+            _configService.Update(c => c.General.AutoCheckUpdates = enabled);
+        }
+
+        private void UpdateRepo_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            string slug = UpdateRepoBox.Text.Trim();
+            if (string.IsNullOrEmpty(slug))
+            {
+                slug = UpdateCheckService.DefaultRepoSlug;
+                UpdateRepoBox.Text = slug;
+            }
+            _configService.Update(c => c.General.UpdateRepo = slug);
+        }
+
+        private async void CheckUpdatesBtn_Click(object sender, RoutedEventArgs e)
+        {
+            string slug = UpdateRepoBox.Text.Trim();
+            if (string.IsNullOrEmpty(slug)) slug = UpdateCheckService.DefaultRepoSlug;
+            _configService.Update(c => c.General.UpdateRepo = slug);
+
+            CheckUpdatesBtn.IsEnabled = false;
+            CheckUpdatesBtn.Content = "正在检查…";
+            UpdateStatusText.Text = "正在连接 GitHub 检查最新版本…";
+            UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            OpenReleaseBtn.Visibility = Visibility.Collapsed;
+
+            try
+            {
+                var result = await _updateService.CheckForUpdatesAsync(slug);
+                ApplyUpdateCheckResult(result);
+            }
+            finally
+            {
+                CheckUpdatesBtn.IsEnabled = true;
+                CheckUpdatesBtn.Content = "立即检查更新";
+            }
+        }
+
+        public void ApplyUpdateCheckResult(UpdateCheckResult result)
+        {
+            if (UpdateStatusText == null || OpenReleaseBtn == null) return;
+            _latestReleaseUrl = result.ReleaseUrl;
+
+            if (!result.Success)
+            {
+                UpdateStatusText.Text = $"▲ {result.ErrorMessage ?? "检查更新失败"}";
+                UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71));
+                OpenReleaseBtn.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (result.HasUpdate)
+            {
+                UpdateStatusText.Text = $"● 发现新版本：{result.LatestVersion}（当前版本 v{result.CurrentVersion}）";
+                UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
+                OpenReleaseBtn.Visibility = !string.IsNullOrWhiteSpace(result.ReleaseUrl) ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else
+            {
+                UpdateStatusText.Text = $"✓ 已是最新版本（当前 v{result.CurrentVersion} · 远端 {result.LatestVersion}）";
+                UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x60, 0xA5, 0xFA));
+                OpenReleaseBtn.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void OpenReleaseBtn_Click(object sender, RoutedEventArgs e)
+        {
+            string? url = _latestReleaseUrl;
+            if (string.IsNullOrWhiteSpace(url) || (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+            _ = Task.Run(() =>
+            {
+                try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); }
+                catch { }
+            });
         }
 
         // Telemetry handlers
@@ -1684,15 +1790,15 @@ namespace Keyviz.Windows
 
         private void TelOpenFolder_Click(object sender, RoutedEventArgs e)
         {
-            try
+            var dir = System.IO.Path.GetDirectoryName(_telemetryService.DatabasePath);
+            if (!string.IsNullOrEmpty(dir))
             {
-                var dir = System.IO.Path.GetDirectoryName(_telemetryService.DatabasePath);
-                if (!string.IsNullOrEmpty(dir))
+                _ = Task.Run(() =>
                 {
-                    Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{dir}\"", UseShellExecute = true });
-                }
+                    try { Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{dir}\"", UseShellExecute = true }); }
+                    catch { }
+                });
             }
-            catch { }
         }
 
         private void TelClear_Click(object sender, RoutedEventArgs e)

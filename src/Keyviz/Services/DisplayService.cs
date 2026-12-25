@@ -2,12 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
-using Drawing = System.Drawing;
-using Forms = System.Windows.Forms;
 using Keyviz.Native;
 
 namespace Keyviz.Services
 {
+    public readonly record struct DisplayRect(int Left, int Top, int Width, int Height)
+    {
+        public int Right => Left + Width;
+        public int Bottom => Top + Height;
+    }
+
     public sealed record DisplayInfo(
         string DeviceName,
         int Index,
@@ -16,9 +20,8 @@ namespace Keyviz.Services
         string MonitorId,
         bool IsPrimary,
         bool IsVirtual,
-        Drawing.Rectangle Bounds,
-        Drawing.Rectangle WorkingArea,
-        Forms.Screen? Screen)
+        DisplayRect Bounds,
+        DisplayRect WorkingArea)
     {
         public string DisplayLabel
         {
@@ -65,6 +68,17 @@ namespace Keyviz.Services
             "rdpdd"
         };
 
+        private static readonly DisplayInfo FallbackPrimary = new DisplayInfo(
+            @"\\.\DISPLAY1",
+            1,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            IsPrimary: true,
+            IsVirtual: false,
+            new DisplayRect(0, 0, 1920, 1080),
+            new DisplayRect(0, 0, 1920, 1040));
+
         public static bool IsVirtualDisplayMetadata(string? adapterName, string? monitorName, string? monitorId)
         {
             return ContainsVirtualKeyword(adapterName)
@@ -85,17 +99,74 @@ namespace Keyviz.Services
             return false;
         }
 
-        public static IReadOnlyList<DisplayInfo> GetDisplays()
+        public static DisplayInfo GetPrimaryDisplay()
         {
-            var result = new List<DisplayInfo>();
-            Forms.Screen[] screens;
+            var displays = GetDisplays();
+            return displays.FirstOrDefault(d => d.IsPrimary) ?? displays.FirstOrDefault() ?? FallbackPrimary;
+        }
+
+        public static DisplayRect GetMonitorBoundsForWindow(IntPtr hwnd)
+        {
             try
             {
-                screens = Forms.Screen.AllScreens;
+                IntPtr hMon = Win32Native.MonitorFromWindow(hwnd, Win32Native.MONITOR_DEFAULTTONEAREST);
+                if (hMon != IntPtr.Zero)
+                {
+                    var mi = new Win32Native.MONITORINFOEXW
+                    {
+                        cbSize = (uint)Marshal.SizeOf<Win32Native.MONITORINFOEXW>(),
+                        szDevice = string.Empty
+                    };
+                    if (Win32Native.GetMonitorInfoW(hMon, ref mi))
+                    {
+                        var r = mi.rcMonitor;
+                        return new DisplayRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+                    }
+                }
             }
-            catch
+            catch { }
+            return GetPrimaryDisplay().Bounds;
+        }
+
+        public static IReadOnlyList<DisplayInfo> GetDisplays()
+        {
+            var monitors = new List<(string DeviceName, bool IsPrimary, DisplayRect Bounds, DisplayRect Work)>();
+            try
             {
-                return result;
+                Win32Native.EnumDisplayMonitors(
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    (IntPtr hMonitor, IntPtr hdcMonitor, ref Win32Native.RECT lprcMonitor, IntPtr dwData) =>
+                    {
+                        var mi = new Win32Native.MONITORINFOEXW
+                        {
+                            cbSize = (uint)Marshal.SizeOf<Win32Native.MONITORINFOEXW>(),
+                            szDevice = string.Empty
+                        };
+                        if (Win32Native.GetMonitorInfoW(hMonitor, ref mi))
+                        {
+                            var b = mi.rcMonitor;
+                            var w = mi.rcWork;
+                            bool isPrimary = (mi.dwFlags & Win32Native.MONITORINFOF_PRIMARY) != 0;
+                            string dev = mi.szDevice ?? string.Empty;
+                            monitors.Add((
+                                dev,
+                                isPrimary,
+                                new DisplayRect(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top),
+                                new DisplayRect(w.Left, w.Top, w.Right - w.Left, w.Bottom - w.Top)));
+                        }
+                        return true;
+                    },
+                    IntPtr.Zero);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Write($"DisplayService monitor enum warning: {ex.Message}");
+            }
+
+            if (monitors.Count == 0)
+            {
+                return Array.Empty<DisplayInfo>();
             }
 
             // Query adapters once via EnumDisplayDevicesW
@@ -129,44 +200,47 @@ namespace Keyviz.Services
                 DiagLog.Write($"DisplayService adapter enum warning: {ex.Message}");
             }
 
+            var result = new List<DisplayInfo>(monitors.Count);
             int idx = 1;
-            foreach (var screen in screens)
+            foreach (var m in monitors)
             {
-                adapters.TryGetValue(screen.DeviceName, out var adapter);
+                adapters.TryGetValue(m.DeviceName, out var adapter);
                 string adapterName = adapter.DeviceString ?? string.Empty;
                 string monitorName = string.Empty;
                 string monitorId = string.Empty;
 
-                try
+                if (!string.IsNullOrWhiteSpace(m.DeviceName))
                 {
-                    var mon = new Win32Native.DISPLAY_DEVICEW
+                    try
                     {
-                        cb = (uint)Marshal.SizeOf<Win32Native.DISPLAY_DEVICEW>(),
-                        DeviceName = string.Empty,
-                        DeviceString = string.Empty,
-                        DeviceID = string.Empty,
-                        DeviceKey = string.Empty
-                    };
-                    if (Win32Native.EnumDisplayDevicesW(screen.DeviceName, 0, ref mon, 0))
-                    {
-                        monitorName = mon.DeviceString ?? string.Empty;
-                        monitorId = mon.DeviceID ?? string.Empty;
+                        var mon = new Win32Native.DISPLAY_DEVICEW
+                        {
+                            cb = (uint)Marshal.SizeOf<Win32Native.DISPLAY_DEVICEW>(),
+                            DeviceName = string.Empty,
+                            DeviceString = string.Empty,
+                            DeviceID = string.Empty,
+                            DeviceKey = string.Empty
+                        };
+                        if (Win32Native.EnumDisplayDevicesW(m.DeviceName, 0, ref mon, 0))
+                        {
+                            monitorName = mon.DeviceString ?? string.Empty;
+                            monitorId = mon.DeviceID ?? string.Empty;
+                        }
                     }
+                    catch { }
                 }
-                catch { }
 
                 bool isVirtual = IsVirtualDisplayMetadata(adapterName, monitorName, monitorId);
                 result.Add(new DisplayInfo(
-                    screen.DeviceName,
+                    m.DeviceName,
                     idx,
                     monitorName,
                     adapterName,
                     monitorId,
-                    screen.Primary,
+                    m.IsPrimary,
                     isVirtual,
-                    screen.Bounds,
-                    screen.WorkingArea,
-                    screen));
+                    m.Bounds,
+                    m.Work));
                 idx++;
             }
 

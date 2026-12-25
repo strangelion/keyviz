@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using Keyviz.Helpers;
 using Keyviz.Models;
 
@@ -13,8 +12,6 @@ namespace Keyviz.Controls
     {
         private bool _hasBoundOnce;
         private bool _lastIsPressed;
-        private static readonly DropShadowEffect LightTextHalo = CreateTextHalo(Colors.Black);
-        private static readonly DropShadowEffect DarkTextHalo = CreateTextHalo(Colors.White);
 
         public bool HasVectorIcon => IconBox.Visibility == Visibility.Visible && IconBox.Child != null;
 
@@ -123,13 +120,13 @@ namespace Keyviz.Controls
                 effectiveTextColor = Color.FromRgb(0xF4, 0xF9, 0xFF);
 
             double fontSize = kc.FontSize;
-            var textBrush = new SolidColorBrush(effectiveTextColor);
-            if (textBrush.CanFreeze) textBrush.Freeze();
+            var textBrush = UiHelpers.GetFrozenBrush(effectiveTextColor);
 
             LabelText.FontSize = fontSize;
             LabelText.Foreground = textBrush;
             LabelText.Text = label;
             LabelText.Visibility = string.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
+            LabelGrid.Visibility = LabelText.Visibility;
 
             bool hasLabel = !string.IsNullOrEmpty(label);
             bool showVector = kc.ShowIcon && !isGamepad && KeycapIcons.HasIcon(item.Name);
@@ -156,20 +153,20 @@ namespace Keyviz.Controls
                 LabelStack.Orientation = Orientation.Vertical;
                 IconBox.Margin = hasLabel ? new Thickness(0, 0, 0, 2) : new Thickness(0);
                 LabelStack.Children.Add(IconBox);
-                LabelStack.Children.Add(LabelText);
+                LabelStack.Children.Add(LabelGrid);
             }
             else if (iconAlign == "flex-start")
             {
                 LabelStack.Orientation = Orientation.Horizontal;
                 IconBox.Margin = hasLabel ? new Thickness(0, 0, iconGap, 0) : new Thickness(0);
                 LabelStack.Children.Add(IconBox);
-                LabelStack.Children.Add(LabelText);
+                LabelStack.Children.Add(LabelGrid);
             }
             else // flex-end
             {
                 LabelStack.Orientation = Orientation.Horizontal;
                 IconBox.Margin = hasLabel ? new Thickness(iconGap, 0, 0, 0) : new Thickness(0);
-                LabelStack.Children.Add(LabelText);
+                LabelStack.Children.Add(LabelGrid);
                 LabelStack.Children.Add(IconBox);
             }
 
@@ -206,9 +203,17 @@ namespace Keyviz.Controls
             }
             ContentGrid.MinHeight = faceHeight;
 
-            Brush faceBrush = kc.UseGradient
-                ? new LinearGradientBrush(primaryColor, secondaryColor, new Point(0, 0), new Point(0, 1))
-                : new SolidColorBrush(primaryColor);
+            Brush faceBrush;
+            if (kc.UseGradient)
+            {
+                var grad = new LinearGradientBrush(primaryColor, secondaryColor, new Point(0, 0), new Point(0, 1));
+                grad.Freeze();
+                faceBrush = grad;
+            }
+            else
+            {
+                faceBrush = UiHelpers.GetFrozenBrush(primaryColor);
+            }
 
             OuterShell.CornerRadius = new CornerRadius(radius);
             InnerFace.CornerRadius = new CornerRadius(Math.Max(0, radius - 2));
@@ -382,16 +387,24 @@ namespace Keyviz.Controls
             WaveGlow.CornerRadius = RippleRing.CornerRadius;
             RippleEcho.CornerRadius = RippleRing.CornerRadius;
 
+            ContentGrid.Effect = null;
+            if (kc.TransparentFill && hasLabel)
+            {
+                double luminance = 0.299 * effectiveTextColor.R + 0.587 * effectiveTextColor.G + 0.114 * effectiveTextColor.B;
+                LabelShadow.Text = label;
+                LabelShadow.FontSize = fontSize;
+                LabelShadow.Foreground = UiHelpers.GetFrozenBrush(luminance >= 128 ? Colors.Black : Colors.White);
+                LabelShadow.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LabelShadow.Visibility = Visibility.Collapsed;
+            }
+
             if (kc.TransparentFill)
             {
                 GlassGrainLayer.Visibility = Visibility.Collapsed;
                 GlassSheen.Visibility = Visibility.Collapsed;
-                double luminance = 0.299 * effectiveTextColor.R + 0.587 * effectiveTextColor.G + 0.114 * effectiveTextColor.B;
-                ContentGrid.Effect = luminance >= 128 ? LightTextHalo : DarkTextHalo;
-            }
-            else
-            {
-                ContentGrid.Effect = null;
             }
 
             if (kc.ShowPressCount && item.PressedCount > 1)
@@ -406,13 +419,6 @@ namespace Keyviz.Controls
 
             _hasBoundOnce = true;
             _lastIsPressed = isPressed;
-        }
-
-        private static DropShadowEffect CreateTextHalo(Color color)
-        {
-            var halo = new DropShadowEffect { Color = color, BlurRadius = 5, ShadowDepth = 0, Opacity = 1 };
-            halo.Freeze();
-            return halo;
         }
 
         internal void PlayEffect(string effectKind, Color accentColor, int durationMs)

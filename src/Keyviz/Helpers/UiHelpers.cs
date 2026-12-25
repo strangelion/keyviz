@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 
@@ -6,6 +7,24 @@ namespace Keyviz.Helpers
 {
     public static class UiHelpers
     {
+        private static readonly object BrushCacheLock = new object();
+        private static readonly Dictionary<Color, SolidColorBrush> BrushCache = new Dictionary<Color, SolidColorBrush>(64);
+
+        public static SolidColorBrush GetFrozenBrush(Color color)
+        {
+            lock (BrushCacheLock)
+            {
+                if (BrushCache.TryGetValue(color, out var cached)) return cached;
+                var brush = new SolidColorBrush(color);
+                brush.Freeze();
+                if (BrushCache.Count < 256)
+                {
+                    BrushCache[color] = brush;
+                }
+                return brush;
+            }
+        }
+
         public static Color ParseColor(string? hex, Color fallback)
         {
             if (string.IsNullOrWhiteSpace(hex)) return fallback;
@@ -22,12 +41,8 @@ namespace Keyviz.Helpers
             return fallback;
         }
 
-        public static SolidColorBrush ParseBrush(string? hex, Color fallback)
-        {
-            var brush = new SolidColorBrush(ParseColor(hex, fallback));
-            brush.Freeze();
-            return brush;
-        }
+        public static SolidColorBrush ParseBrush(string? hex, Color fallback) =>
+            GetFrozenBrush(ParseColor(hex, fallback));
 
         public static Color Darken(Color c, double factor = 0.25)
         {

@@ -22,6 +22,9 @@ namespace Keyviz.Models
         public string Language { get; set; } = "zh-CN";
         public string Theme { get; set; } = "dark"; // "dark" | "light"
         public bool StartWithWindows { get; set; } = false;
+        public bool AutoCheckUpdates { get; set; } = false;
+        public string UpdateRepo { get; set; } = "strangelion/keyviz";
+        public string LastUpdateCheckUtc { get; set; } = string.Empty;
         public bool HideHudOnStartup { get; set; } = false;
         public bool HideDesktopOverlaysInGame { get; set; } = false;
         public string GameProcessWhitelist { get; set; } = string.Empty;

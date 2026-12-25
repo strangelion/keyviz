@@ -81,11 +81,22 @@
                                      HorizontalAlignment="Center"
                                      Margin="0,0,6,0"
                                      Visibility="Collapsed"/>
-                            <TextBlock x:Name="LabelText"
-                                       FontFamily="Segoe UI Variable Text, Segoe UI"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center"
-                                       HorizontalAlignment="Center"/>
+                            <Grid x:Name="LabelGrid" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <TextBlock x:Name="LabelShadow"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontWeight="SemiBold"
+                                           Opacity="0.6"
+                                           Margin="0,1,0,-1"
+                                           IsHitTestVisible="False"
+                                           Visibility="Collapsed"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="LabelText"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Center"/>
+                            </Grid>
                         </StackPanel>
                     </Grid>
 

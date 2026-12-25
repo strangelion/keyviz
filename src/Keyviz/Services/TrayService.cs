@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Keyviz.Native;
 
 namespace Keyviz.Services
@@ -106,38 +107,78 @@ namespace Keyviz.Services
 
             if (_activeIconHandle == IntPtr.Zero && File.Exists(trayPng))
             {
-                try
-                {
-                    using var src = new System.Drawing.Bitmap(trayPng);
-                    using var resized = new System.Drawing.Bitmap(src, new System.Drawing.Size(32, 32));
-                    _activeIconHandle = resized.GetHicon();
-                    _ownsActiveIcon = true;
-                }
-                catch { }
+                _activeIconHandle = CreateIconFromPng(trayPng);
+                if (_activeIconHandle != IntPtr.Zero) _ownsActiveIcon = true;
             }
 
             if (_activeIconHandle == IntPtr.Zero)
             {
-                _activeIconHandle = System.Drawing.SystemIcons.Application.Handle;
+                _activeIconHandle = Win32Native.LoadIconW(IntPtr.Zero, Win32Native.IDI_APPLICATION);
                 _ownsActiveIcon = false;
             }
 
             if (File.Exists(trayDisabledPng))
             {
-                try
-                {
-                    using var src = new System.Drawing.Bitmap(trayDisabledPng);
-                    using var resized = new System.Drawing.Bitmap(src, new System.Drawing.Size(32, 32));
-                    _disabledIconHandle = resized.GetHicon();
-                    _ownsDisabledIcon = true;
-                }
-                catch { }
+                _disabledIconHandle = CreateIconFromPng(trayDisabledPng);
+                if (_disabledIconHandle != IntPtr.Zero) _ownsDisabledIcon = true;
             }
 
             if (_disabledIconHandle == IntPtr.Zero)
             {
                 _disabledIconHandle = _activeIconHandle;
                 _ownsDisabledIcon = false;
+            }
+        }
+
+        private static IntPtr CreateIconFromPng(string pngPath)
+        {
+            const int size = 32;
+            IntPtr hColor = IntPtr.Zero;
+            IntPtr hMask = IntPtr.Zero;
+            try
+            {
+                var bi = new BitmapImage();
+                bi.BeginInit();
+                bi.UriSource = new Uri(pngPath, UriKind.Absolute);
+                bi.DecodePixelWidth = size;
+                bi.DecodePixelHeight = size;
+                bi.CacheOption = BitmapCacheOption.OnLoad;
+                bi.EndInit();
+                bi.Freeze();
+
+                BitmapSource src = bi.Format == PixelFormats.Bgra32
+                    ? bi
+                    : new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
+
+                int stride = size * 4;
+                var pixels = new byte[stride * size];
+                src.CopyPixels(pixels, stride, 0);
+
+                hColor = Win32Native.CreateBitmap(size, size, 1, 32, pixels);
+                if (hColor == IntPtr.Zero) return IntPtr.Zero;
+
+                var maskBits = new byte[(size / 8) * size];
+                hMask = Win32Native.CreateBitmap(size, size, 1, 1, maskBits);
+                if (hMask == IntPtr.Zero) return IntPtr.Zero;
+
+                var iconInfo = new Win32Native.ICONINFO
+                {
+                    fIcon = true,
+                    xHotspot = 0,
+                    yHotspot = 0,
+                    hbmColor = hColor,
+                    hbmMask = hMask
+                };
+                return Win32Native.CreateIconIndirect(ref iconInfo);
+            }
+            catch
+            {
+                return IntPtr.Zero;
+            }
+            finally
+            {
+                if (hColor != IntPtr.Zero) Win32Native.DeleteObject(hColor);
+                if (hMask != IntPtr.Zero) Win32Native.DeleteObject(hMask);
             }
         }
 

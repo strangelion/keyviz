@@ -5,7 +5,6 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Forms = System.Windows.Forms;
 using Keyviz.Controls;
 using Keyviz.Helpers;
 using Keyviz.Models;
@@ -69,6 +68,10 @@ namespace Keyviz.Tests
             Run("Frosted glass materials, neon/capsule keycaps, and stream effects work cleanly (STA)", TestFrostedGlassAndEffects);
             Run("KeycapStreamWindow reuses visual tree across KeyUp and adds transparent animation bleed (STA)", TestKeycapStreamReusesVisualsOnKeyUp);
             Run("Keycap transparency and effects apply to the whole group, including Space (STA)", TestKeycapTransparencyAndEffects);
+            Run("DisplayService enumerates monitors via pure Win32 without WinForms", TestDisplayServiceWin32Enum);
+            Run("InputTelemetryService keeps zero records cached after LoadAndPrune and ReleaseReadCache", TestTelemetryLazyReleaseCache);
+            Run("KeycapControl renders transparent text shadow with zero DropShadowEffect (STA)", TestKeycapNoDropShadowEffect);
+            Run("UpdateCheckService validates repos, compares versions, parses GitHub JSON and throttles auto-check", TestUpdateCheckVersionAndParsing);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -698,7 +701,7 @@ namespace Keyviz.Tests
                             Keys = new List<KeyEventItem> { new KeyEventItem("ControlLeft", now), new KeyEventItem("KeyC", now) }
                         }
                     };
-                    var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                    var screen = DisplayService.GetPrimaryDisplay();
                     win.Render(groups, new[] { "ControlLeft", "KeyC" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
                     Assert(win.Width > 80 && win.Height > 30, $"KeycapStreamWindow must size above 80x30, got {win.Width}x{win.Height}");
                     win.Close();
@@ -741,7 +744,7 @@ namespace Keyviz.Tests
                     var window = new KeycapStreamWindow(keeper);
                     try
                     {
-                        var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                        var screen = DisplayService.GetPrimaryDisplay();
                         var area = screen.WorkingArea;
                         var cfg = new AppConfig();
                         cfg.General.ShowKeycapStream = true;
@@ -1018,11 +1021,11 @@ namespace Keyviz.Tests
             Assert(!DisplayService.IsVirtualDisplayMetadata("AMD Radeon RX 7900 XTX", "Dell U2723QE", "MONITOR\\DEL4225"), "Real AMD GPU must NOT be flagged virtual");
 
             var primary = new DisplayInfo(@"\\.\DISPLAY1", 1, "Main", "NVIDIA GeForce RTX 4090", "MON1", true, false,
-                new System.Drawing.Rectangle(0, 0, 2560, 1440), new System.Drawing.Rectangle(0, 0, 2560, 1400), null);
+                new DisplayRect(0, 0, 2560, 1440), new DisplayRect(0, 0, 2560, 1400));
             var secondary = new DisplayInfo(@"\\.\DISPLAY2", 2, "Side", "NVIDIA GeForce RTX 4090", "MON2", false, false,
-                new System.Drawing.Rectangle(2560, 0, 1920, 1080), new System.Drawing.Rectangle(2560, 0, 1920, 1040), null);
+                new DisplayRect(2560, 0, 1920, 1080), new DisplayRect(2560, 0, 1920, 1040));
             var virt = new DisplayInfo(@"\\.\DISPLAY3", 3, "VDD", "SudoMaker Virtual Display", "MTT1", false, true,
-                new System.Drawing.Rectangle(4480, 0, 1920, 1080), new System.Drawing.Rectangle(4480, 0, 1920, 1080), null);
+                new DisplayRect(4480, 0, 1920, 1080), new DisplayRect(4480, 0, 1920, 1080));
 
             var noVirtList = new[] { primary, secondary };
             var allList = new[] { primary, secondary, virt };
@@ -1419,7 +1422,7 @@ namespace Keyviz.Tests
                     var gpCtrl = new GamepadOverlayControl();
                     gpCtrl.ApplyConfig(cfg.Gamepad, editMode: true, forceVisible: true);
                     var win = new HudPanelWindow(keeper, gpCtrl, "Test Gamepad Window");
-                    var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                    var screen = DisplayService.GetPrimaryDisplay();
                     win.UpdateBoundsAndPosition(screen, "bottom-right", 20, 20, false, 0, 0, gpCtrl.EditHeaderHeightDip, visible: true);
                     Assert(win.Width > 200 && win.Height > 140, $"HudPanelWindow alignment size invalid: {win.Width}x{win.Height}");
 
@@ -1612,7 +1615,7 @@ namespace Keyviz.Tests
                     cfg.General.ShowKeycapStream = true;
                     cfg.Appearance.Animation = "float";
                     cfg.Keycap.BackgroundStyle = "frosted-dark";
-                    var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                    var screen = DisplayService.GetPrimaryDisplay();
 
                     long now = Environment.TickCount64;
                     var grp = new KeyGroup
@@ -1673,7 +1676,7 @@ namespace Keyviz.Tests
                         cfg.Appearance.KeycapEffect = "rainbow-rim";
                         cfg.Appearance.KeycapStyle = "neon";
                         cfg.Keycap.BackgroundStyle = "aurora";
-                        var screen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+                        var screen = DisplayService.GetPrimaryDisplay();
                         long now = Environment.TickCount64;
                         var space = new KeyEventItem("Space", now);
                         var group = new KeyGroup { Id = 7, CreatedAtMs = now, Keys = new List<KeyEventItem> { new("ControlLeft", now) } };
@@ -1772,6 +1775,125 @@ namespace Keyviz.Tests
             thread.Start();
             thread.Join();
             if (error != null) throw error;
+        }
+
+        private static void TestDisplayServiceWin32Enum()
+        {
+            var displays = DisplayService.GetDisplays();
+            Assert(displays.Count >= 1, $"Expected >=1 Win32 display, got {displays.Count}");
+            foreach (var d in displays)
+            {
+                Assert(d.Bounds.Width > 0 && d.Bounds.Height > 0, $"Invalid display bounds: {d.Bounds}");
+                Assert(d.WorkingArea.Width > 0 && d.WorkingArea.Height > 0, $"Invalid working area: {d.WorkingArea}");
+            }
+            var primary = DisplayService.GetPrimaryDisplay();
+            Assert(primary.Bounds.Width > 0 && primary.Bounds.Height > 0, "Primary display must be valid");
+        }
+
+        private static void TestTelemetryLazyReleaseCache()
+        {
+            string tempDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "_tel_lazy_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tempDir);
+            try
+            {
+                string dbPath = System.IO.Path.Combine(tempDir, "telemetry.jsonl");
+                var cfgSvc = new ConfigService(System.IO.Path.Combine(tempDir, "config.json"));
+                long ticks = 0;
+                long freq = 1000;
+                DateTime nowUtc = new DateTime(2026, 12, 25, 4, 0, 0, DateTimeKind.Utc);
+                using var tel = new InputTelemetryService(cfgSvc, dbPath, () => ("TestApp", "Title"), () => ticks, freq, () => nowUtc);
+                tel.RecordPress("Keyboard", "KeyA");
+                ticks = 80;
+                tel.RecordRelease("Keyboard", "KeyA");
+                Assert(tel.CachedRecordCount == 0, "Background recording must not pin records in RAM when read cache is cold");
+                tel.Flush();
+                tel.LoadAndPrune();
+                Assert(tel.CachedRecordCount == 0, "LoadAndPrune must release records cache after pruning");
+
+                var (sum, recent) = tel.Query("__ALL__", null, 50);
+                Assert(sum.Count == 1 && recent.Count == 1, $"Query must lazily reload from disk, got {sum.Count}");
+                Assert(tel.CachedRecordCount == 1, "Read cache should hold queried records while open");
+
+                tel.ReleaseReadCache();
+                Assert(tel.CachedRecordCount == 0, "ReleaseReadCache must free all cached records");
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+
+        private static void TestKeycapNoDropShadowEffect()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var cfg = new AppConfig();
+                    cfg.Keycap.TransparentFill = true;
+                    cfg.Keycap.TextColor = "#FFFFFF";
+                    var kc = new KeycapControl();
+                    kc.Bind(new KeyEventItem("KeyW", Environment.TickCount64), cfg, isPressed: false, GamepadLayoutKind.Xbox);
+                    var contentGrid = (Grid)kc.FindName("ContentGrid");
+                    var labelShadow = (TextBlock)kc.FindName("LabelShadow");
+                    Assert(contentGrid.Effect == null, "KeycapControl must NOT attach CPU-expensive DropShadowEffect");
+                    Assert(labelShadow.Visibility == Visibility.Visible && labelShadow.Text == "W",
+                        "Transparent fill must render lightweight LabelShadow text layer");
+
+                    cfg.Keycap.TransparentFill = false;
+                    kc.Bind(new KeyEventItem("KeyW", Environment.TickCount64), cfg, isPressed: false, GamepadLayoutKind.Xbox);
+                    Assert(labelShadow.Visibility == Visibility.Collapsed, "Opaque keycap must hide LabelShadow");
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestUpdateCheckVersionAndParsing()
+        {
+            Assert(UpdateCheckService.CompareVersions("2.2.6", "v2.2.7") < 0, "2.2.6 < v2.2.7");
+            Assert(UpdateCheckService.CompareVersions("v2.2.6", "2.2.6") == 0, "v2.2.6 == 2.2.6");
+            Assert(UpdateCheckService.CompareVersions("2.2.10", "2.2.9") > 0, "2.2.10 > 2.2.9");
+            Assert(UpdateCheckService.CompareVersions("2.3.0-beta.1", "2.2.6") > 0, "2.3.0-beta.1 > 2.2.6");
+
+            Assert(UpdateCheckService.IsValidRepoSlug("strangelion/keyviz"), "Valid repo slug accepted");
+            Assert(!UpdateCheckService.IsValidRepoSlug("https://evil.com/a/b"), "URL rejected as repo slug");
+            Assert(!UpdateCheckService.IsValidRepoSlug("../secret"), "Path traversal rejected");
+
+            string releaseNewJson = "{\"tag_name\":\"v2.3.0\",\"name\":\"Keyviz 2.3.0\",\"html_url\":\"https://github.com/strangelion/keyviz/releases/tag/v2.3.0\"}";
+            var resNew = UpdateCheckService.ParseGitHubReleaseJson(releaseNewJson, "2.2.6", "strangelion/keyviz");
+            Assert(resNew.Success && resNew.HasUpdate && resNew.LatestVersion == "v2.3.0", "Release JSON detects update");
+
+            string releaseSameJson = "{\"tag_name\":\"v2.2.6\",\"name\":\"Keyviz 2.2.6\",\"html_url\":\"https://github.com/strangelion/keyviz/releases/tag/v2.2.6\"}";
+            var resSame = UpdateCheckService.ParseGitHubReleaseJson(releaseSameJson, "2.2.6", "strangelion/keyviz");
+            Assert(resSame.Success && !resSame.HasUpdate, "Release JSON detects up-to-date");
+
+            string tagsJson = "[{\"name\":\"v2.4.0\"}]";
+            var resTag = UpdateCheckService.ParseGitHubTagsJson(tagsJson, "2.2.6", "strangelion/keyviz");
+            Assert(resTag.Success && resTag.HasUpdate && resTag.LatestVersion == "v2.4.0", "Tags JSON fallback detects update");
+
+            var cfg = new AppConfig();
+            var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+            Assert(!UpdateCheckService.ShouldRunAutoCheck(cfg.General, now), "Disabled by default");
+            cfg.General.AutoCheckUpdates = true;
+            Assert(UpdateCheckService.ShouldRunAutoCheck(cfg.General, now), "Enabled with no previous check runs");
+            cfg.General.LastUpdateCheckUtc = now.AddHours(-2).ToString("O");
+            Assert(!UpdateCheckService.ShouldRunAutoCheck(cfg.General, now), "Within 6h interval throttled");
+            cfg.General.LastUpdateCheckUtc = now.AddHours(-7).ToString("O");
+            Assert(UpdateCheckService.ShouldRunAutoCheck(cfg.General, now), "After 6h interval runs again");
+
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null && restored.General.AutoCheckUpdates &&
+                   restored.General.UpdateRepo == "strangelion/keyviz" &&
+                   !string.IsNullOrEmpty(restored.General.LastUpdateCheckUtc),
+                "Update settings roundtrip cleanly through JSON");
         }
     }
 }

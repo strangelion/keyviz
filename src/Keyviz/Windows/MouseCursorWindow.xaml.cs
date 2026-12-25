@@ -146,6 +146,7 @@ namespace Keyviz.Windows
             if (_hwnd == IntPtr.Zero || _isShown) return;
             Win32Native.ShowWindow(_hwnd, Win32Native.SW_SHOWNOACTIVATE);
             _isShown = true;
+            _topmostKeeper.NotifyVisibilityChanged();
             PopupVisibilityChanged?.Invoke(true);
         }
 
@@ -157,6 +158,7 @@ namespace Keyviz.Windows
             _isShown = false;
             if (wasShown)
             {
+                _topmostKeeper.NotifyVisibilityChanged();
                 PopupVisibilityChanged?.Invoke(false);
             }
         }

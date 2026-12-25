@@ -1457,6 +1457,26 @@
                             </Border>
                         </StackPanel>
                     </Border>
+
+                    <TextBlock Text="检查更新" Style="{StaticResource SectionTitle}"/>
+                    <Border Style="{StaticResource CardStyle}" Padding="20,16">
+                        <StackPanel>
+                            <CheckBox x:Name="AutoCheckUpdatesCheck" Content="启动时自动检查更新（后台静默检查，不打扰游戏）" Margin="0,2,0,8" Click="UpdateSettings_Changed"/>
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="GitHub 仓库" Style="{StaticResource RowLabel}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <TextBox Grid.Column="1" x:Name="UpdateRepoBox" LostFocus="UpdateRepo_LostFocus"/>
+                            </Grid>
+                            <TextBlock x:Name="UpdateStatusText" Text="尚未检查更新" FontSize="12" Foreground="#FF94A3B8" Margin="0,8,0,10" TextWrapping="Wrap"/>
+                            <WrapPanel>
+                                <Button x:Name="CheckUpdatesBtn" Style="{StaticResource ActionBtn}" Content="立即检查更新" Margin="0,0,8,0" Click="CheckUpdatesBtn_Click"/>
+                                <Button x:Name="OpenReleaseBtn" Style="{StaticResource SecondaryBtn}" Content="前往发布页" Visibility="Collapsed" Click="OpenReleaseBtn_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

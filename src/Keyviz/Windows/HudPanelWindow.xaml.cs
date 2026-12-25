@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using Forms = System.Windows.Forms;
 using Keyviz.Helpers;
 using Keyviz.Native;
 using Keyviz.Services;
@@ -19,7 +18,7 @@ namespace Keyviz.Windows
         private bool _editMode;
         private bool _suppressNextReposition;
         private double _currentEditHeaderDip;
-        private Forms.Screen _currentScreen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+        private DisplayInfo _currentDisplay = DisplayService.GetPrimaryDisplay();
 
         public bool IsNativeVisible => _isShown;
 
@@ -83,7 +82,7 @@ namespace Keyviz.Windows
         }
 
         public void UpdateBoundsAndPosition(
-            Forms.Screen screen,
+            DisplayInfo display,
             string alignment,
             int marginX,
             int marginY,
@@ -93,7 +92,7 @@ namespace Keyviz.Windows
             double editHeaderDip,
             bool visible)
         {
-            _currentScreen = screen;
+            _currentDisplay = display;
             _currentEditHeaderDip = editHeaderDip;
 
             if (!visible)
@@ -125,7 +124,7 @@ namespace Keyviz.Windows
             int winW = Math.Max(1, (int)Math.Ceiling(dipW * sx));
             int winH = Math.Max(1, (int)Math.Ceiling(dipH * sy));
 
-            var area = screen.WorkingArea;
+            var area = display.WorkingArea;
             int x, y;
             if (useCustom)
             {
@@ -175,7 +174,7 @@ namespace Keyviz.Windows
                     var dpi = VisualTreeHelper.GetDpi(this);
                     double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
                     double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
-                    var area = _currentScreen.WorkingArea;
+                    var area = _currentDisplay.WorkingArea;
                     double maxX = Math.Max(0, (area.Width - (rect.Right - rect.Left)) / sx);
                     double maxY = Math.Max(0, (area.Height - (rect.Bottom - rect.Top)) / sy + _currentEditHeaderDip);
                     double relX = Math.Clamp(Math.Round((rect.Left - area.Left) / sx), 0, maxX);
@@ -203,13 +202,19 @@ namespace Keyviz.Windows
             if (_hwnd == IntPtr.Zero || _isShown) return;
             Win32Native.ShowWindow(_hwnd, Win32Native.SW_SHOWNOACTIVATE);
             _isShown = true;
+            _topmostKeeper.NotifyVisibilityChanged();
         }
 
         public void HideNative()
         {
             if (_hwnd == IntPtr.Zero) return;
+            bool wasShown = _isShown;
             Win32Native.ShowWindow(_hwnd, Win32Native.SW_HIDE);
             _isShown = false;
+            if (wasShown)
+            {
+                _topmostKeeper.NotifyVisibilityChanged();
+            }
         }
     }
 }

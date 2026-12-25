@@ -19,8 +19,8 @@ namespace Keyviz.Services
         {
             AddWindow(overlayHwnd);
             EnsureHooksInstalled();
-            EnsureTimerStarted();
             RaiseOverlay();
+            NotifyVisibilityChanged();
         }
 
         public void AddWindow(IntPtr hwnd)
@@ -31,14 +31,15 @@ namespace Keyviz.Services
                 _windows.Add(hwnd);
             }
             EnsureHooksInstalled();
-            EnsureTimerStarted();
             RaiseWindow(hwnd);
+            NotifyVisibilityChanged();
         }
 
         public void RemoveWindow(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero) return;
             _windows.Remove(hwnd);
+            NotifyVisibilityChanged();
         }
 
         private void EnsureHooksInstalled()
@@ -79,6 +80,30 @@ namespace Keyviz.Services
             }
         }
 
+        public void NotifyVisibilityChanged()
+        {
+            bool anyVisible = false;
+            for (int i = 0; i < _windows.Count; i++)
+            {
+                var hwnd = _windows[i];
+                if (hwnd != IntPtr.Zero && Win32Native.IsWindowVisible(hwnd))
+                {
+                    anyVisible = true;
+                    break;
+                }
+            }
+
+            if (anyVisible)
+            {
+                EnsureTimerStarted();
+            }
+            else if (_reinforceTimer != null)
+            {
+                _reinforceTimer.Stop();
+                _reinforceTimer = null;
+            }
+        }
+
         private void EnsureTimerStarted()
         {
             if (_reinforceTimer != null) return;
@@ -98,13 +123,20 @@ namespace Keyviz.Services
 
         private void RaiseVisibleWindows()
         {
+            int visibleCount = 0;
             for (int i = 0; i < _windows.Count; i++)
             {
                 var hwnd = _windows[i];
                 if (hwnd != IntPtr.Zero && Win32Native.IsWindowVisible(hwnd))
                 {
+                    visibleCount++;
                     RaiseWindow(hwnd);
                 }
+            }
+            if (visibleCount == 0 && _reinforceTimer != null)
+            {
+                _reinforceTimer.Stop();
+                _reinforceTimer = null;
             }
         }
 

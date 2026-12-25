@@ -8,7 +8,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Forms = System.Windows.Forms;
 using Keyviz.Controls;
 using Keyviz.Helpers;
 using Keyviz.Models;
@@ -33,12 +32,12 @@ namespace Keyviz.Windows
         private readonly InputStateManager _stateManager;
         private readonly GamepadService _gamepadService;
         private readonly OverlayTopmostKeeper _topmostKeeper = new OverlayTopmostKeeper();
-        private readonly KeycapStreamWindow _keycapStreamWindow;
-        private readonly MouseCursorWindow _mouseCursorWindow;
-        private readonly GamepadOverlayControl _gamepadOverlay;
-        private readonly HudPanelWindow _gamepadWindow;
-        private readonly MascotOverlayControl _mascotOverlay;
-        private readonly HudPanelWindow _mascotWindow;
+        private KeycapStreamWindow? _keycapStreamWindow;
+        private MouseCursorWindow? _mouseCursorWindow;
+        private GamepadOverlayControl? _gamepadOverlay;
+        private HudPanelWindow? _gamepadWindow;
+        private MascotOverlayControl? _mascotOverlay;
+        private HudPanelWindow? _mascotWindow;
         private readonly DispatcherTimer _tickTimer;
 
         private IntPtr _hwnd;
@@ -48,7 +47,7 @@ namespace Keyviz.Windows
         private bool _isShown;
         private bool _suppressNextGkReposition;
         private bool _hasConnectedGamepad;
-        private Forms.Screen _currentScreen = Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+        private DisplayInfo _currentDisplay = DisplayService.GetPrimaryDisplay();
         private string? _runtimeMonitorOverride;
         private bool _monitorUnavailable;
         private bool _suppressDesktopForObs;
@@ -64,9 +63,18 @@ namespace Keyviz.Windows
 
         public bool IsEditMode => _editMode;
         public EditPositionTarget CurrentEditTarget => _editTarget;
-        public bool IsMouseCursorVisible => _mouseCursorWindow.IsPopupVisible;
+        public bool IsMouseCursorVisible => _mouseCursorWindow?.IsPopupVisible == true;
         public bool IsDesktopSuppressed => _suppressDesktopForObs || _suppressDesktopForGame || _monitorUnavailable;
         public DisplayInfo? CurrentDisplay { get; private set; }
+
+        public static void TrimWorkingSet()
+        {
+            try
+            {
+                Win32Native.SetProcessWorkingSetSize(Win32Native.GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+            }
+            catch { }
+        }
 
         public event Action<bool>? EditModeChanged;
         public event Action<bool>? MouseCursorVisibilityChanged;
@@ -88,63 +96,6 @@ namespace Keyviz.Windows
             _stateManager = stateManager;
             _gamepadService = gamepadService;
 
-            _keycapStreamWindow = new KeycapStreamWindow(_topmostKeeper);
-            _keycapStreamWindow.CustomPositionChanged += (cx, by) =>
-            {
-                _configService.Update(c =>
-                {
-                    c.Appearance.UseCustomPosition = true;
-                    c.Appearance.CustomX = cx;
-                    c.Appearance.CustomY = by;
-                });
-            };
-            _keycapStreamWindow.ResetPositionRequested += () =>
-            {
-                _configService.Update(c =>
-                {
-                    c.Appearance.UseCustomPosition = false;
-                    c.Appearance.Alignment = "bottom-center";
-                    c.Appearance.MarginX = 24;
-                    c.Appearance.MarginY = 24;
-                });
-                if (_editMode)
-                {
-                    _keycapStreamWindow.SetEditMode(true, _configService.Current, _currentScreen, forceShow: true);
-                }
-            };
-            _keycapStreamWindow.ExitEditModeRequested += () => SetEditPositionMode(false);
-
-            _mouseCursorWindow = new MouseCursorWindow(_topmostKeeper);
-            _mouseCursorWindow.PopupVisibilityChanged += visible => MouseCursorVisibilityChanged?.Invoke(visible);
-
-            // Independent Gamepad window
-            _gamepadOverlay = new GamepadOverlayControl();
-            _gamepadWindow = new HudPanelWindow(_topmostKeeper, _gamepadOverlay, "Keyviz Gamepad");
-            _gamepadWindow.CustomPositionSaved += (rx, ry) =>
-            {
-                _configService.Update(c =>
-                {
-                    c.Gamepad.UseCustomPosition = true;
-                    c.Gamepad.CustomX = rx;
-                    c.Gamepad.CustomY = ry;
-                });
-            };
-            _gamepadWindow.ExitEditModeRequested += () => SetEditPositionMode(false);
-
-            // Independent Mascot window
-            _mascotOverlay = new MascotOverlayControl();
-            _mascotWindow = new HudPanelWindow(_topmostKeeper, _mascotOverlay, "Keyviz Mascot");
-            _mascotWindow.CustomPositionSaved += (rx, ry) =>
-            {
-                _configService.Update(c =>
-                {
-                    c.Mascot.UseCustomPosition = true;
-                    c.Mascot.CustomX = rx;
-                    c.Mascot.CustomY = ry;
-                });
-            };
-            _mascotWindow.ExitEditModeRequested += () => SetEditPositionMode(false);
-
             // Panel close & lock actions
             GameKeysOverlay.CloseRequested += () =>
             {
@@ -152,20 +103,6 @@ namespace Keyviz.Windows
                 GameKeysClosed?.Invoke();
             };
             GameKeysOverlay.LockRequested += () => SetEditPositionMode(false);
-
-            _gamepadOverlay.CloseRequested += () =>
-            {
-                _configService.Update(c => c.Gamepad.ShowOverlay = false);
-                GamepadClosed?.Invoke();
-            };
-            _gamepadOverlay.LockRequested += () => SetEditPositionMode(false);
-
-            _mascotOverlay.CloseRequested += () =>
-            {
-                _configService.Update(c => c.Mascot.Enabled = false);
-                MascotClosed?.Invoke();
-            };
-            _mascotOverlay.LockRequested += () => SetEditPositionMode(false);
 
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
@@ -184,6 +121,135 @@ namespace Keyviz.Windows
                     SetEditPositionMode(false);
                 }
             };
+        }
+
+        private KeycapStreamWindow EnsureKeycapStreamWindow()
+        {
+            if (_keycapStreamWindow != null) return _keycapStreamWindow;
+            var win = new KeycapStreamWindow(_topmostKeeper);
+            win.CustomPositionChanged += (cx, by) =>
+            {
+                _configService.Update(c =>
+                {
+                    c.Appearance.UseCustomPosition = true;
+                    c.Appearance.CustomX = cx;
+                    c.Appearance.CustomY = by;
+                });
+            };
+            win.ResetPositionRequested += () =>
+            {
+                _configService.Update(c =>
+                {
+                    c.Appearance.UseCustomPosition = false;
+                    c.Appearance.Alignment = "bottom-center";
+                    c.Appearance.MarginX = 24;
+                    c.Appearance.MarginY = 24;
+                });
+                if (_editMode)
+                {
+                    win.SetEditMode(true, _configService.Current, _currentDisplay, forceShow: true);
+                }
+            };
+            win.ExitEditModeRequested += () => SetEditPositionMode(false);
+            win.Show();
+            win.HideNative();
+            _keycapStreamWindow = win;
+            return win;
+        }
+
+        private MouseCursorWindow EnsureMouseCursorWindow()
+        {
+            if (_mouseCursorWindow != null) return _mouseCursorWindow;
+            var win = new MouseCursorWindow(_topmostKeeper);
+            win.PopupVisibilityChanged += visible => MouseCursorVisibilityChanged?.Invoke(visible);
+            win.Show();
+            win.HideNative();
+            _mouseCursorWindow = win;
+            return win;
+        }
+
+        private void ReleaseMouseCursorWindow()
+        {
+            if (_mouseCursorWindow == null) return;
+            var win = _mouseCursorWindow;
+            _mouseCursorWindow = null;
+            win.Close();
+        }
+
+        private (HudPanelWindow Window, GamepadOverlayControl Control) EnsureGamepadWindow()
+        {
+            if (_gamepadWindow != null && _gamepadOverlay != null) return (_gamepadWindow, _gamepadOverlay);
+            var ctrl = new GamepadOverlayControl();
+            ctrl.CloseRequested += () =>
+            {
+                _configService.Update(c => c.Gamepad.ShowOverlay = false);
+                GamepadClosed?.Invoke();
+            };
+            ctrl.LockRequested += () => SetEditPositionMode(false);
+
+            var win = new HudPanelWindow(_topmostKeeper, ctrl, "Keyviz Gamepad");
+            win.CustomPositionSaved += (rx, ry) =>
+            {
+                _configService.Update(c =>
+                {
+                    c.Gamepad.UseCustomPosition = true;
+                    c.Gamepad.CustomX = rx;
+                    c.Gamepad.CustomY = ry;
+                });
+            };
+            win.ExitEditModeRequested += () => SetEditPositionMode(false);
+            win.Show();
+            win.HideNative();
+            _gamepadOverlay = ctrl;
+            _gamepadWindow = win;
+            return (win, ctrl);
+        }
+
+        private void ReleaseGamepadWindow()
+        {
+            if (_gamepadWindow == null) return;
+            var win = _gamepadWindow;
+            _gamepadWindow = null;
+            _gamepadOverlay = null;
+            win.Close();
+        }
+
+        private (HudPanelWindow Window, MascotOverlayControl Control) EnsureMascotWindow()
+        {
+            if (_mascotWindow != null && _mascotOverlay != null) return (_mascotWindow, _mascotOverlay);
+            var ctrl = new MascotOverlayControl();
+            ctrl.CloseRequested += () =>
+            {
+                _configService.Update(c => c.Mascot.Enabled = false);
+                MascotClosed?.Invoke();
+            };
+            ctrl.LockRequested += () => SetEditPositionMode(false);
+
+            var win = new HudPanelWindow(_topmostKeeper, ctrl, "Keyviz Mascot");
+            win.CustomPositionSaved += (rx, ry) =>
+            {
+                _configService.Update(c =>
+                {
+                    c.Mascot.UseCustomPosition = true;
+                    c.Mascot.CustomX = rx;
+                    c.Mascot.CustomY = ry;
+                });
+            };
+            win.ExitEditModeRequested += () => SetEditPositionMode(false);
+            win.Show();
+            win.HideNative();
+            _mascotOverlay = ctrl;
+            _mascotWindow = win;
+            return (win, ctrl);
+        }
+
+        private void ReleaseMascotWindow()
+        {
+            if (_mascotWindow == null) return;
+            var win = _mascotWindow;
+            _mascotWindow = null;
+            _mascotOverlay = null;
+            win.Close();
         }
 
         private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -208,11 +274,11 @@ namespace Keyviz.Windows
             {
                 GameKeysOverlay.UpdateOpacity(nowMs);
             }
-            if (_gamepadOverlay.Visibility == Visibility.Visible)
+            if (_gamepadOverlay?.Visibility == Visibility.Visible)
             {
                 _gamepadOverlay.UpdateOpacity(nowMs);
             }
-            if (_mascotOverlay.Visibility == Visibility.Visible)
+            if (_mascotOverlay?.Visibility == Visibility.Visible)
             {
                 _mascotOverlay.TickAnimation(nowMs);
             }
@@ -239,8 +305,8 @@ namespace Keyviz.Windows
             bool needsTimer = _stateManager.Groups.Count > 0 ||
                               _stateManager.WheelDirection != 0 ||
                               _stateManager.HasActiveMouseButtons ||
-                              cfg.GameKeys.AutoHideWhenIdle ||
-                              cfg.Gamepad.AutoHideWhenIdle ||
+                              (cfg.GameKeys.Enabled && cfg.GameKeys.AutoHideWhenIdle) ||
+                              (cfg.Gamepad.ShowOverlay && cfg.Gamepad.AutoHideWhenIdle) ||
                               cfg.Mascot.Enabled;
             if (needsTimer && !_tickTimer.IsEnabled)
             {
@@ -258,19 +324,7 @@ namespace Keyviz.Windows
             ApplyWindowExStyles(clickThrough: !_editMode);
             _topmostKeeper.Start(_hwnd);
 
-            // Create native HWNDs for companion independent windows once, kept SW_HIDE when idle
-            _keycapStreamWindow.Show();
-            _keycapStreamWindow.HideNative();
-            _mouseCursorWindow.Show();
-            _gamepadWindow.Show();
-            _gamepadWindow.HideNative();
-            _mascotWindow.Show();
-            _mascotWindow.HideNative();
-
-            if (!IsDesktopSuppressed)
-            {
-                _mouseCursorWindow.ApplyConfig(_configService.Current);
-            }
+            // Companion independent windows are now created lazily inside ApplyConfig()
             ApplyConfig();
         }
 
@@ -278,10 +332,10 @@ namespace Keyviz.Windows
         {
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             _tickTimer.Stop();
-            _keycapStreamWindow.Close();
-            _mouseCursorWindow.Close();
-            _gamepadWindow.Close();
-            _mascotWindow.Close();
+            _keycapStreamWindow?.Close();
+            _mouseCursorWindow?.Close();
+            _gamepadWindow?.Close();
+            _mascotWindow?.Close();
             _topmostKeeper.Stop();
         }
 
@@ -298,10 +352,10 @@ namespace Keyviz.Windows
             if (suppress)
             {
                 HideNative();
-                _gamepadWindow.HideNative();
-                _mascotWindow.HideNative();
-                _keycapStreamWindow.HideNative();
-                _mouseCursorWindow.HideNative();
+                _gamepadWindow?.HideNative();
+                _mascotWindow?.HideNative();
+                _keycapStreamWindow?.HideNative();
+                _mouseCursorWindow?.HideNative();
             }
             else
             {
@@ -315,12 +369,12 @@ namespace Keyviz.Windows
             _suppressDesktopForGame = suppress;
             if (suppress)
             {
-                _mouseCursorWindow.HideNative();
-                _keycapStreamWindow.HideNative();
+                _mouseCursorWindow?.HideNative();
+                _keycapStreamWindow?.HideNative();
             }
             else if (_listening && !_suppressDesktopForObs && !_monitorUnavailable)
             {
-                _mouseCursorWindow.ApplyConfig(_configService.Current);
+                ApplyMouseWindowConfig();
                 RefreshKeyStateNow();
             }
         }
@@ -331,10 +385,10 @@ namespace Keyviz.Windows
             if (!listening)
             {
                 HideNative();
-                _gamepadWindow.HideNative();
-                _mascotWindow.HideNative();
-                _keycapStreamWindow.HideNative();
-                _mouseCursorWindow.HideNative();
+                _gamepadWindow?.HideNative();
+                _mascotWindow?.HideNative();
+                _keycapStreamWindow?.HideNative();
+                _mouseCursorWindow?.HideNative();
             }
             else
             {
@@ -387,11 +441,20 @@ namespace Keyviz.Windows
 
             Focusable = editGk;
             ApplyWindowExStyles(clickThrough: !editGk);
-            _gamepadWindow.SetEditMode(editGp);
-            _mascotWindow.SetEditMode(editMascot);
+            if (editGp) EnsureGamepadWindow().Window.SetEditMode(true);
+            else _gamepadWindow?.SetEditMode(false);
+            if (editMascot) EnsureMascotWindow().Window.SetEditMode(true);
+            else _mascotWindow?.SetEditMode(false);
 
             ApplyActiveHudVisibility();
-            _keycapStreamWindow.SetEditMode(editKc, _configService.Current, _currentScreen, forceShow: editKc);
+            if (editKc)
+            {
+                EnsureKeycapStreamWindow().SetEditMode(true, _configService.Current, _currentDisplay, forceShow: true);
+            }
+            else
+            {
+                _keycapStreamWindow?.SetEditMode(false, _configService.Current, _currentDisplay, forceShow: false);
+            }
             if (editGk && _isShown)
             {
                 Activate();
@@ -428,7 +491,7 @@ namespace Keyviz.Windows
             var (display, unavailable) = DisplayService.ResolveDisplay(pref);
             _monitorUnavailable = unavailable;
             CurrentDisplay = display;
-            _currentScreen = display?.Screen ?? Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+            _currentDisplay = display ?? DisplayService.GetPrimaryDisplay();
         }
 
         private void PositionGameKeysWindow(bool visible)
@@ -462,7 +525,7 @@ namespace Keyviz.Windows
             int winW = Math.Max(1, (int)Math.Ceiling(dipW * scaleX));
             int winH = Math.Max(1, (int)Math.Ceiling(dipH * scaleY));
 
-            var area = _currentScreen.WorkingArea;
+            var area = _currentDisplay.WorkingArea;
             int x, y;
             if (cfg.UseCustomPosition)
             {
@@ -500,18 +563,31 @@ namespace Keyviz.Windows
                 Win32Native.SWP_NOSIZE | Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
         }
 
+        private void ApplyMouseWindowConfig()
+        {
+            var ms = _configService.Current.Mouse;
+            bool mouseNeeded = ms.ShowClicks || ms.KeepHighlight || ms.ShowIndicator || ms.KeepIndicator;
+            if (!mouseNeeded)
+            {
+                ReleaseMouseCursorWindow();
+                return;
+            }
+            if (IsDesktopSuppressed)
+            {
+                _mouseCursorWindow?.HideNative();
+                return;
+            }
+            EnsureMouseCursorWindow().ApplyConfig(_configService.Current);
+        }
+
         public void ApplyConfig()
         {
             _stateManager.RefreshStreamFilter(_configService.Current);
             ResolveSelectedMonitor();
+            ApplyMouseWindowConfig();
             if (IsDesktopSuppressed)
             {
-                _mouseCursorWindow.HideNative();
-                _keycapStreamWindow.HideNative();
-            }
-            else
-            {
-                _mouseCursorWindow.ApplyConfig(_configService.Current);
+                _keycapStreamWindow?.HideNative();
             }
             ApplyActiveHudVisibility();
             RefreshKeyStateNow();
@@ -552,42 +628,70 @@ namespace Keyviz.Windows
             GameKeysOverlay.Visibility = gkVis ? Visibility.Visible : Visibility.Collapsed;
             PositionGameKeysWindow(gkVis);
 
-            // 2) Independent Gamepad window (_gamepadWindow)
-            _gamepadOverlay.ApplyConfig(cfg.Gamepad, editGp, _gamepadService.IsSimulating);
+            // 2) Independent Gamepad window (_gamepadWindow) — lazy created & released when disabled
             bool gpVis = allowPanels && showGp;
-            _gamepadOverlay.Visibility = gpVis ? Visibility.Visible : Visibility.Collapsed;
-            _gamepadWindow.UpdateBoundsAndPosition(
-                _currentScreen,
-                cfg.Gamepad.Alignment,
-                cfg.Gamepad.MarginX,
-                cfg.Gamepad.MarginY,
-                cfg.Gamepad.UseCustomPosition,
-                cfg.Gamepad.CustomX,
-                cfg.Gamepad.CustomY,
-                editGp ? _gamepadOverlay.EditHeaderHeightDip : 0,
-                gpVis);
+            if (gpVis)
+            {
+                var (gpWin, gpCtrl) = EnsureGamepadWindow();
+                gpCtrl.ApplyConfig(cfg.Gamepad, editGp, _gamepadService.IsSimulating);
+                gpCtrl.Visibility = Visibility.Visible;
+                gpWin.UpdateBoundsAndPosition(
+                    _currentDisplay,
+                    cfg.Gamepad.Alignment,
+                    cfg.Gamepad.MarginX,
+                    cfg.Gamepad.MarginY,
+                    cfg.Gamepad.UseCustomPosition,
+                    cfg.Gamepad.CustomX,
+                    cfg.Gamepad.CustomY,
+                    editGp ? gpCtrl.EditHeaderHeightDip : 0,
+                    true);
+            }
+            else if (!cfg.Gamepad.ShowOverlay && !_gamepadService.IsSimulating && !_editMode)
+            {
+                ReleaseGamepadWindow();
+            }
+            else if (_gamepadWindow != null && _gamepadOverlay != null)
+            {
+                _gamepadOverlay.ApplyConfig(cfg.Gamepad, editGp, _gamepadService.IsSimulating);
+                _gamepadOverlay.Visibility = Visibility.Collapsed;
+                _gamepadWindow.HideNative();
+            }
 
-            // 3) Independent Mascot window (_mascotWindow)
-            _mascotOverlay.ApplyConfig(cfg.Mascot, editMascot);
+            // 3) Independent Mascot window (_mascotWindow) — lazy created & released when disabled
             bool mascotVis = allowPanels && showMascot;
-            _mascotOverlay.Visibility = mascotVis ? Visibility.Visible : Visibility.Collapsed;
-            _mascotWindow.UpdateBoundsAndPosition(
-                _currentScreen,
-                cfg.Mascot.Alignment,
-                cfg.Mascot.MarginX,
-                cfg.Mascot.MarginY,
-                cfg.Mascot.UseCustomPosition,
-                cfg.Mascot.CustomX,
-                cfg.Mascot.CustomY,
-                editMascot ? _mascotOverlay.EditHeaderHeightDip : 0,
-                mascotVis);
+            if (mascotVis)
+            {
+                var (mWin, mCtrl) = EnsureMascotWindow();
+                mCtrl.ApplyConfig(cfg.Mascot, editMascot);
+                mCtrl.Visibility = Visibility.Visible;
+                mWin.UpdateBoundsAndPosition(
+                    _currentDisplay,
+                    cfg.Mascot.Alignment,
+                    cfg.Mascot.MarginX,
+                    cfg.Mascot.MarginY,
+                    cfg.Mascot.UseCustomPosition,
+                    cfg.Mascot.CustomX,
+                    cfg.Mascot.CustomY,
+                    editMascot ? mCtrl.EditHeaderHeightDip : 0,
+                    true);
+            }
+            else if (!cfg.Mascot.Enabled && !_editMode)
+            {
+                ReleaseMascotWindow();
+            }
+            else if (_mascotWindow != null && _mascotOverlay != null)
+            {
+                _mascotOverlay.ApplyConfig(cfg.Mascot, editMascot);
+                _mascotOverlay.Visibility = Visibility.Collapsed;
+                _mascotWindow.HideNative();
+            }
 
             // Immediately re-apply pressed key/gamepad states so ApplyConfig never wipes live highlights
             if (gkVis)
             {
                 GameKeysOverlay.UpdateState(_stateManager.PressedKeys, _stateManager.PressedMouseButtons, _stateManager.WheelDirection);
             }
-            if (gpVis)
+            if (gpVis && _gamepadOverlay != null)
             {
                 _gamepadOverlay.UpdateControllers(_latestControllers, _latestPrimary);
             }
@@ -612,8 +716,8 @@ namespace Keyviz.Windows
 
         public void RequestMouseRefresh()
         {
-            bool mascotWantsMouse = _mascotOverlay.Visibility == Visibility.Visible && _configService.Current.Mascot.FollowMouseOnPad;
-            if (!_mouseCursorWindow.IsPopupVisible && !mascotWantsMouse) return;
+            bool mascotWantsMouse = _mascotOverlay?.Visibility == Visibility.Visible && _configService.Current.Mascot.FollowMouseOnPad;
+            if (_mouseCursorWindow?.IsPopupVisible != true && !mascotWantsMouse) return;
             if (Interlocked.Exchange(ref _mouseRefreshPending, 1) == 0)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
@@ -640,7 +744,7 @@ namespace Keyviz.Windows
 
         private (double NormX, double NormY) GetNormalizedMousePosition()
         {
-            var bounds = _currentScreen.Bounds;
+            var bounds = _currentDisplay.Bounds;
             double w = Math.Max(1, bounds.Width);
             double h = Math.Max(1, bounds.Height);
             double nx = (_stateManager.MouseX - bounds.Left) / w;
@@ -650,7 +754,7 @@ namespace Keyviz.Windows
 
         private void UpdateMascotState()
         {
-            if (_mascotOverlay.Visibility != Visibility.Visible) return;
+            if (_mascotOverlay?.Visibility != Visibility.Visible) return;
             var (nx, ny) = GetNormalizedMousePosition();
             _mascotOverlay.UpdateInputState(
                 _stateManager.PressedKeys,
@@ -671,43 +775,52 @@ namespace Keyviz.Windows
             {
                 GameKeysOverlay.UpdateState(_stateManager.PressedKeys, _stateManager.PressedMouseButtons, _stateManager.WheelDirection);
             }
-            if (_mascotOverlay.Visibility == Visibility.Visible)
+            if (_mascotOverlay?.Visibility == Visibility.Visible)
             {
                 UpdateMascotState();
             }
 
             if (IsDesktopSuppressed)
             {
-                _mouseCursorWindow.HideNative();
-                _keycapStreamWindow.HideNative();
+                _mouseCursorWindow?.HideNative();
+                _keycapStreamWindow?.HideNative();
                 return;
             }
 
-            bool l = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Left);
-            bool r = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Right);
-            bool m = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Middle);
-            bool back = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Back);
-            bool fwd = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Forward);
-            _mouseCursorWindow.UpdateButtons(l, r, m, back, fwd, _stateManager.WheelDirection, _listening);
+            if (_mouseCursorWindow != null)
+            {
+                bool l = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Left);
+                bool r = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Right);
+                bool m = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Middle);
+                bool back = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Back);
+                bool fwd = _stateManager.PressedMouseButtons.Contains(MouseButtonKind.Forward);
+                _mouseCursorWindow.UpdateButtons(l, r, m, back, fwd, _stateManager.WheelDirection, _listening);
+            }
 
-            _keycapStreamWindow.Render(
-                _stateManager.Groups,
-                _stateManager.PressedKeys,
-                cfg,
-                _activeGamepadLayout,
-                _currentScreen,
-                _listening);
+            bool hasGroups = _stateManager.Groups.Count > 0;
+            bool streamEnabled = cfg.General.ShowKeycapStream || cfg.Gamepad.ShowInKeycapStream;
+            if (_keycapStreamWindow != null || (hasGroups && streamEnabled && _listening))
+            {
+                var kcWin = _keycapStreamWindow ?? EnsureKeycapStreamWindow();
+                kcWin.Render(
+                    _stateManager.Groups,
+                    _stateManager.PressedKeys,
+                    cfg,
+                    _activeGamepadLayout,
+                    _currentDisplay,
+                    _listening);
+            }
         }
 
         private void RefreshMousePosition()
         {
-            if (_mouseCursorWindow.IsPopupVisible)
+            if (_mouseCursorWindow?.IsPopupVisible == true)
             {
                 _mouseCursorWindow.UpdateCursorPosition(
                     (int)Math.Round(_stateManager.MouseX),
                     (int)Math.Round(_stateManager.MouseY));
             }
-            if (_mascotOverlay.Visibility == Visibility.Visible && _configService.Current.Mascot.FollowMouseOnPad)
+            if (_mascotOverlay?.Visibility == Visibility.Visible && _configService.Current.Mascot.FollowMouseOnPad)
             {
                 UpdateMascotState();
             }
@@ -731,11 +844,11 @@ namespace Keyviz.Windows
                 ApplyActiveHudVisibility();
             }
 
-            if (_gamepadOverlay.Visibility == Visibility.Visible)
+            if (_gamepadOverlay?.Visibility == Visibility.Visible)
             {
                 _gamepadOverlay.UpdateControllers(activeControllers, primarySnapshot);
             }
-            if (_mascotOverlay.Visibility == Visibility.Visible)
+            if (_mascotOverlay?.Visibility == Visibility.Visible)
             {
                 UpdateMascotState();
             }
@@ -746,13 +859,19 @@ namespace Keyviz.Windows
             if (_hwnd == IntPtr.Zero || _isShown) return;
             Win32Native.ShowWindow(_hwnd, Win32Native.SW_SHOWNOACTIVATE);
             _isShown = true;
+            _topmostKeeper.NotifyVisibilityChanged();
         }
 
         private void HideNative()
         {
             if (_hwnd == IntPtr.Zero) return;
+            bool wasShown = _isShown;
             Win32Native.ShowWindow(_hwnd, Win32Native.SW_HIDE);
             _isShown = false;
+            if (wasShown)
+            {
+                _topmostKeeper.NotifyVisibilityChanged();
+            }
         }
 
         private void Draggable_MouseDown(object sender, MouseButtonEventArgs e)
@@ -769,7 +888,7 @@ namespace Keyviz.Windows
                     double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
                     double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
                     double headerDip = GameKeysOverlay.EditHeaderHeightDip;
-                    var area = _currentScreen.WorkingArea;
+                    var area = _currentDisplay.WorkingArea;
                     double maxX = Math.Max(0, (area.Width - (rect.Right - rect.Left)) / scaleX);
                     double maxY = Math.Max(0, (area.Height - (rect.Bottom - rect.Top)) / scaleY + headerDip);
                     double relX = Math.Clamp(Math.Round((rect.Left - area.Left) / scaleX), 0, maxX);
