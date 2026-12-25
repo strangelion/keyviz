@@ -48,7 +48,7 @@ namespace Keyviz.Services
         {
             var v = Assembly.GetEntryAssembly()?.GetName().Version
                     ?? Assembly.GetExecutingAssembly().GetName().Version;
-            if (v == null) return "2.2.7";
+            if (v == null) return "2.2.8";
             return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
         }
 

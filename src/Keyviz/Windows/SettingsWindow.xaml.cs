@@ -68,6 +68,7 @@ namespace Keyviz.Windows
 
         private bool _loading = true;
         private bool _mascotSimulating;
+        private Brush? _previewRainbowRim;
         private string? _recordingTarget; // "toggle" | "edit" | null
         private readonly List<string> _recordedKeys = new List<string>();
 
@@ -109,6 +110,7 @@ namespace Keyviz.Windows
             };
 
             PreviewKeyDown += OnShortcutRecorderKeyDown;
+            Closed += (_, _) => StopKeycapPreviewAnimations();
 
             string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? "Keyviz.exe";
             SunshineHudOnBox.Text = $"cmd /c start \"\" \"{exePath}\" --hud-on";
@@ -496,7 +498,10 @@ namespace Keyviz.Windows
             }
 
             _loading = false;
-            RefreshTelemetryView();
+            if (NavTelemetry.IsChecked == true)
+            {
+                RefreshTelemetryView();
+            }
         }
 
         private void UpdateFilterUi(string filter, List<string> allowedKeys)
@@ -542,15 +547,32 @@ namespace Keyviz.Windows
             chip.Background = UiHelpers.ParseBrush(hex, Colors.Transparent);
         }
 
+        private void StopKeycapPreviewAnimations()
+        {
+            GlassBrushes.StopRainbowRimAnimation(_previewRainbowRim);
+            _previewRainbowRim = null;
+        }
+
         private void RenderKeycapPreview(bool animate = false)
         {
             if (KeycapPreviewHost == null) return;
+            StopKeycapPreviewAnimations();
+
+            bool previewVisible = PageKeycap.Visibility == Visibility.Visible &&
+                                  KeycapPreviewCard.Visibility == Visibility.Visible;
+            if (!previewVisible)
+            {
+                KeycapPreviewHost.Children.Clear();
+                return;
+            }
+
             var cfg = _configService.Current;
             string animation = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
             string effect = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             int duration = cfg.Appearance.AnimationDurationMs;
             var accent = GlassBrushes.KeycapAccent(cfg.Keycap);
             var rainbowRim = effect.Split(',').Contains("rainbow-rim") ? GlassBrushes.CreateAnimatedRainbowRimBrush() : null;
+            _previewRainbowRim = rainbowRim;
             long now = Environment.TickCount64;
             var repeatedKey = new KeyEventItem(cfg.Keycap.ShowPressCount ? "KeyK" : "KeyU", now);
             if (cfg.Keycap.ShowPressCount) repeatedKey.Press(now);
@@ -654,7 +676,7 @@ namespace Keyviz.Windows
             using var proc = Process.GetCurrentProcess();
             double wsMb = proc.WorkingSet64 / (1024.0 * 1024.0);
             double privMb = proc.PrivateMemorySize64 / (1024.0 * 1024.0);
-            MemoryText.Text = $"Working Set:   {wsMb:F1} MB\nPrivate Bytes: {privMb:F1} MB";
+            MemoryText.Text = $"Working Set (含共享DLL): {wsMb:F1} MB\nPrivate Bytes (进程私有): {privMb:F1} MB";
 
             string adminTag = StartupService.IsRunningAsAdministrator() ? "🛡 管理员 · " : string.Empty;
             if (_statusProvider != null)
@@ -681,17 +703,41 @@ namespace Keyviz.Windows
             PageAbout.Visibility = NavAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             SettingsScroll.Visibility = NavKeycap.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
             if (SettingsScroll.Visibility == Visibility.Visible) SettingsScroll.ScrollToTop();
+            if (NavKeycap.IsChecked == true)
+            {
+                RenderKeycapPreview(animate: false);
+            }
+            else
+            {
+                StopKeycapPreviewAnimations();
+                KeycapPreviewHost?.Children.Clear();
+            }
+
             if (NavTelemetry.IsChecked == true)
             {
                 RefreshTelemetryView();
+            }
+            else
+            {
+                if (TelListView != null) TelListView.ItemsSource = null;
+                _telemetryService.ReleaseReadCache();
             }
         }
 
         private void KeycapTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_loading || !ReferenceEquals(e.Source, sender)) return;
-            KeycapPreviewCard.Visibility = KeycapStyleTab.IsSelected || KeycapEffectsTab.IsSelected
-                ? Visibility.Visible : Visibility.Collapsed;
+            bool showPreview = KeycapStyleTab.IsSelected || KeycapEffectsTab.IsSelected;
+            KeycapPreviewCard.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
+            if (showPreview)
+            {
+                RenderKeycapPreview(animate: false);
+            }
+            else
+            {
+                StopKeycapPreviewAnimations();
+                KeycapPreviewHost?.Children.Clear();
+            }
             if (KeycapTabs.Template.FindName("KeycapTabScroll", KeycapTabs) is ScrollViewer scroll)
                 scroll.ScrollToTop();
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
@@ -589,7 +590,8 @@ namespace Keyviz
                 _settingsWindow = null;
                 _overlayWindow?.SetSettingsOpen(false);
                 _telemetryService?.ReleaseReadCache();
-                GC.Collect(2, GCCollectionMode.Optimized, false);
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
                 OverlayWindow.TrimWorkingSet();
             };
             _overlayWindow?.SetSettingsOpen(true);
