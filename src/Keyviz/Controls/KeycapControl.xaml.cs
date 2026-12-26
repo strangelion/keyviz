@@ -586,6 +586,18 @@ namespace Keyviz.Controls
 
         private void ApplyMetaballFusedVisuals()
         {
+            // Match OuterShell corner radius to the plump droplet pill so ripple/orbit/aurora/prism-glow/neon-scan
+            // all follow the exact rounded droplet contour cleanly instead of sharp rectangular boxes!
+            double pillRadius = Math.Max(OuterShell.CornerRadius.TopLeft, ContentGrid.MinHeight * 0.44);
+            var pillCr = new CornerRadius(pillRadius);
+            OuterShell.CornerRadius = pillCr;
+            InnerFace.CornerRadius = pillCr;
+            RippleRing.CornerRadius = pillCr;
+            WaveGlow.CornerRadius = pillCr;
+            RippleEcho.CornerRadius = pillCr;
+            ShimmerSurface.CornerRadius = pillCr;
+            ImpactFlash.CornerRadius = pillCr;
+
             OuterShell.Background = Brushes.Transparent;
             OuterShell.BorderBrush = Brushes.Transparent;
             InnerFace.Background = Brushes.Transparent;
@@ -680,7 +692,7 @@ namespace Keyviz.Controls
             {
                 switch (effect)
                 {
-                    case "shimmer": PlayShimmer(effectiveDur); break;
+                    case "shimmer": if (!_metaballFused) PlayShimmer(effectiveDur); break;
                     case "ripple": PlayRipple(accentColor, effectiveDur); break;
                     case "double-ripple": PlayDoubleRipple(accentColor, effectiveDur); break;
                     case "pulse": PlayPressPulse(effectiveDur); break;

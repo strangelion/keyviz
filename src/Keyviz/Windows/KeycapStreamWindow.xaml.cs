@@ -377,7 +377,12 @@ namespace Keyviz.Windows
                         var br = existing.LiquidBridge;
                         bool joined = anyNewKeyJoined;
                         int dur = cfg.Appearance.AnimationDurationMs;
-                        pendingStarts.Add(() => br.TriggerSurfaceTension(dur, isNewJoin: joined));
+                        bool hasShimmer = EffectPicker.Normalize(effectKind).Split(',').Contains("shimmer");
+                        pendingStarts.Add(() =>
+                        {
+                            br.TriggerSurfaceTension(dur, isNewJoin: joined);
+                            if (hasShimmer) br.TriggerShimmer(dur);
+                        });
                     }
                 }
                 else
@@ -427,11 +432,20 @@ namespace Keyviz.Windows
                     if (dropletBridge)
                     {
                         liquidBridge = AttachLiquidBridge(groupBorder, panel, cfg, animateRainbow: !includeEditBarHeight);
-                        if (isLatestGroup && group.Keys.Count >= 2)
+                        if (isLatestGroup)
                         {
                             var br = liquidBridge;
                             int dur = cfg.Appearance.AnimationDurationMs;
-                            pendingStarts.Add(() => br.TriggerSurfaceTension(dur, isNewJoin: true));
+                            bool hasShimmer = EffectPicker.Normalize(effectKind).Split(',').Contains("shimmer");
+                            bool multi = group.Keys.Count >= 2;
+                            if (multi || hasShimmer)
+                            {
+                                pendingStarts.Add(() =>
+                                {
+                                    if (multi) br.TriggerSurfaceTension(dur, isNewJoin: true);
+                                    if (hasShimmer) br.TriggerShimmer(dur);
+                                });
+                            }
                         }
                     }
                     groupBorder.Margin = groupMargin;
@@ -559,19 +573,28 @@ namespace Keyviz.Windows
                 UpdateLayout();
 
                 // Real optical Liquid Glass backdrop capture:
-                // Capture BEFORE ShowWindow so the desktop behind the overlay is 100% clean (zero self-capture, zero Sunshine break).
+                // Capture full horizontal monitor strip BEFORE ShowWindow so even a 10+ key growing chord
+                // NEVER exceeds the captured backdrop bounds (eliminating horizontal edge-clamp streaks!).
                 bool wantsBackdrop = !includeEditBarHeight && WantsRealBackdrop(cfg);
                 if (wantsBackdrop)
                 {
+                    int stripX = area.Left;
+                    int stripW = Math.Max(winW, area.Width);
+                    int stripY = Math.Max(area.Top, _lastWindowScreenY - 16);
+                    int stripH = Math.Min(area.Height, winH + 48);
+
+                    bool outsideCached = _cachedBackdrop == null ||
+                                         _lastWindowScreenX < _cachedBackdrop.ScreenLeft ||
+                                         _lastWindowScreenX + winW > _cachedBackdrop.ScreenLeft + _cachedBackdrop.Width ||
+                                         _lastWindowScreenY < _cachedBackdrop.ScreenTop ||
+                                         _lastWindowScreenY + winH > _cachedBackdrop.ScreenTop + _cachedBackdrop.Height;
+
                     bool needFresh = _cachedBackdrop == null ||
-                                     (!_isShown && (Environment.TickCount64 - _cachedBackdrop.CapturedAtMs > 120 ||
-                                                    _cachedBackdrop.ScreenLeft != _lastWindowScreenX ||
-                                                    _cachedBackdrop.ScreenTop != _lastWindowScreenY ||
-                                                    _cachedBackdrop.Width < winW ||
-                                                    _cachedBackdrop.Height < winH));
+                                     (!_isShown && (Environment.TickCount64 - _cachedBackdrop.CapturedAtMs > 120 || outsideCached));
                     if (needFresh && !_isShown)
                     {
-                        _cachedBackdrop = LiquidGlassRefractor.CaptureDesktopRegion(_lastWindowScreenX, _lastWindowScreenY, winW, winH);
+                        _cachedBackdrop = LiquidGlassRefractor.CaptureDesktopRegion(stripX, stripY, stripW, stripH)
+                                          ?? LiquidGlassRefractor.CaptureDesktopRegion(_lastWindowScreenX, _lastWindowScreenY, winW, winH);
                     }
                     ApplyBackdropToActiveKeycaps(cfg, sx, sy);
                 }

@@ -215,6 +215,50 @@ namespace Keyviz.Helpers
         }
 
         /// <summary>
+        /// Pre-blurs a captured backdrop once into a frozen BitmapSource so vector-clipped
+        /// Liquid Glass groups can render real optical backdrop refraction at 60 FPS with
+        /// zero per-frame pixel loops or GC allocations.
+        /// </summary>
+        public static BitmapSource? CreateBlurredBackdropImage(BackdropSnapshot? backdrop, int blurRadius, double saturation = 1.18)
+        {
+            if (backdrop == null || backdrop.Pixels == null || backdrop.Width < 2 || backdrop.Height < 2) return null;
+            if (backdrop.Pixels.Length < (long)backdrop.Width * backdrop.Height * 4) return null;
+
+            int w = backdrop.Width;
+            int h = backdrop.Height;
+            byte[] copy = new byte[w * h * 4];
+            Buffer.BlockCopy(backdrop.Pixels, 0, copy, 0, copy.Length);
+
+            int r = Math.Clamp(blurRadius, 0, 16);
+            if (r > 0)
+            {
+                BoxBlurBgra(copy, w, h, r);
+                if (r >= 2) BoxBlurBgra(copy, w, h, Math.Max(1, r / 2));
+            }
+
+            double sat = double.IsFinite(saturation) ? Math.Clamp(saturation, 0.5, 2.2) : 1.18;
+            if (Math.Abs(sat - 1.0) > 0.01)
+            {
+                for (int i = 0; i < copy.Length; i += 4)
+                {
+                    double b = copy[i + 0];
+                    double g = copy[i + 1];
+                    double rCh = copy[i + 2];
+                    double luma = 0.299 * rCh + 0.587 * g + 0.114 * b;
+                    copy[i + 0] = ClampByte(luma + (b - luma) * sat);
+                    copy[i + 1] = ClampByte(luma + (g - luma) * sat);
+                    copy[i + 2] = ClampByte(luma + (rCh - luma) * sat);
+                    copy[i + 3] = 255;
+                }
+            }
+
+            var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Pbgra32, null);
+            wb.WritePixels(new Int32Rect(0, 0, w, h), copy, w * 4, 0);
+            wb.Freeze();
+            return wb;
+        }
+
+        /// <summary>
         /// Renders a physically-inspired Liquid Glass lens image for a keycap rectangle located at
         /// (offsetX, offsetY) inside the provided BackdropSnapshot.
         /// </summary>

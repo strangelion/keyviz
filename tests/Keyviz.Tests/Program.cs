@@ -2289,6 +2289,23 @@ namespace Keyviz.Tests
                         }
                         Assert(midAlphaCount > 80, $"Clear metaball rim must have smooth anti-aliased transition pixels, got {midAlphaCount}");
 
+                        // Verify vector metaball contour + pre-blurred backdrop (60fps zero-pixel-loop path)
+                        var blurred = LiquidGlassRefractor.CreateBlurredBackdropImage(previewBd, 4, 1.18);
+                        Assert(blurred != null && blurred.PixelWidth == 260 && blurred.PixelHeight == 80,
+                            "CreateBlurredBackdropImage must produce frozen blurred backdrop matching dimensions");
+
+                        // Verify opacity=0 fading-in keycap does NOT produce a ghost lobe
+                        var ghostKey = new KeycapControl { Opacity = 0.0 };
+                        ghostKey.Bind(new KeyEventItem("KeyZ", now), cfg, false, GamepadLayoutKind.Xbox);
+                        panel.Children.Add(ghostKey);
+                        using (var dc = dv.RenderOpen())
+                        {
+                            var method = typeof(LiquidBridgeLayer).GetMethod("OnRender", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                            method.Invoke(bridge, new object[] { dc });
+                        }
+                        Assert(bridge.ConnectedPairCount == 2,
+                            $"Invisible (Opacity=0) keycap must not create ghost droplet lobe; expected 2 pairs, got {bridge.ConnectedPairCount}");
+
                         bridge.Detach();
                         Assert(!bridge.IsAnimating && !bridge.IsBridgeEnabled, "Detach must cleanly stop animation and disable bridge");
                     }

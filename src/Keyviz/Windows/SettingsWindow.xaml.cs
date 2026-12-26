@@ -703,7 +703,14 @@ namespace Keyviz.Windows
 
             foreach (var keycap in controls)
                 keycap.PlayEffect(effect, accent, duration);
-            previewBridge?.TriggerSurfaceTension(duration, isNewJoin: true);
+            if (previewBridge != null)
+            {
+                previewBridge.TriggerSurfaceTension(duration, isNewJoin: true);
+                if (EffectPicker.Normalize(effect).Split(',').Contains("shimmer"))
+                {
+                    previewBridge.TriggerShimmer(duration);
+                }
+            }
         }
 
         private int _previewStep;
