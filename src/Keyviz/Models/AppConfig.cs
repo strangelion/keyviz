@@ -66,7 +66,8 @@ namespace Keyviz.Models
         public bool UseCustomPosition { get; set; } = false;
         public double CustomX { get; set; } = 0;
         public double CustomY { get; set; } = 0;
-        public string Animation { get; set; } = "fade"; // "none" | "fade" | "zoom" | "spring" | "float" | "drop" | "slide" | "pop-tilt" | "typewriter" | "wave"
+        public string Animation { get; set; } = "fade"; // "none" | "fade" | "zoom" | "spring" | "float" | "drop" | "slide" | "pop-tilt" | "typewriter" | "wave" | "liquid-bud" | "jelly-pop" | "flip-3d" | "bloom" | "vortex" | "elastic-curtain"
+        public string ExitAnimation { get; set; } = "auto"; // "auto" (match entry) | "none" | any entry animation id
         public int AnimationDurationMs { get; set; } = 220;
         public string KeycapEffect { get; set; } = "none"; // Comma-separated effect IDs, including legacy single values.
         public string KeycapStyle { get; set; } = "lowprofile"; // "minimal" | "laptop" | "lowprofile" | "pbt" | "glass" | "neon" | "capsule"

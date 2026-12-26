@@ -72,6 +72,7 @@ namespace Keyviz.Windows
         private BackdropSnapshot? _previewBackdrop;
         private Action<Color, string>? _activeColorWheelCallback;
         private Border? _activeColorChip;
+        private int _previewExitGen;
         private string? _recordingTarget; // "toggle" | "edit" | null
         private readonly List<string> _recordedKeys = new List<string>();
 
@@ -119,6 +120,7 @@ namespace Keyviz.Windows
             SizeChanged += (_, _) => CloseColorWheelPopup();
             Closed += (_, _) =>
             {
+                _previewExitGen++;
                 StopKeycapPreviewAnimations();
                 _previewBackdrop = null;
                 CloseColorWheelPopup();
@@ -345,6 +347,7 @@ namespace Keyviz.Windows
             LingerSlider.Value = cfg.General.LingerDurationMs;
             LingerVal.Text = $"{cfg.General.LingerDurationMs / 1000.0:F1}s";
             SelectComboTag(KcAnimCombo, cfg.Appearance.Animation);
+            SelectComboTag(KcExitAnimCombo, cfg.Appearance.ExitAnimation);
             KcEffects.SetSelection(cfg.Appearance.KeycapEffect);
             GkEffects.SetSelection(cfg.GameKeys.Effects);
             GpEffects.SetSelection(cfg.Gamepad.Effects);
@@ -598,6 +601,7 @@ namespace Keyviz.Windows
         private void RenderKeycapPreview(bool animate = false)
         {
             if (KeycapPreviewHost == null) return;
+            _previewExitGen++;
             StopKeycapPreviewAnimations();
 
             bool previewVisible = PageKeycap.Visibility == Visibility.Visible &&
@@ -1163,7 +1167,43 @@ namespace Keyviz.Windows
             RenderKeycapPreview(animate: true);
         }
 
+        private void KeycapExitAnimation_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            _configService.Update(c =>
+            {
+                c.Appearance.ExitAnimation = GetComboTag(KcExitAnimCombo, "auto");
+            });
+            PlayExitAndReenterPreview();
+        }
+
         private void ReplayAnimPreview_Click(object sender, RoutedEventArgs e) => RenderKeycapPreview(animate: true);
+
+        private void ReplayExitPreview_Click(object sender, RoutedEventArgs e) => PlayExitAndReenterPreview();
+
+        private void PlayExitAndReenterPreview()
+        {
+            if (KeycapPreviewHost == null || KeycapPreviewHost.Children.Count == 0)
+            {
+                RenderKeycapPreview(animate: true);
+                return;
+            }
+            var cfg = _configService.Current;
+            string exitAnim = KeycapStreamWindow.ResolveExitAnimation(cfg.Appearance);
+            int dur = Math.Clamp(cfg.Appearance.AnimationDurationMs, 140, 620);
+            int gen = ++_previewExitGen;
+
+            var target = KeycapPreviewHost.Children[0];
+            KeycapStreamWindow.PlayExitAnimation(target, exitAnim, dur, async () =>
+            {
+                await Task.Delay(200);
+                if (gen != _previewExitGen || !IsVisible) return;
+                Dispatcher.Invoke(() =>
+                {
+                    if (gen == _previewExitGen) RenderKeycapPreview(animate: true);
+                });
+            });
+        }
 
         private void KeycapAnimation_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {

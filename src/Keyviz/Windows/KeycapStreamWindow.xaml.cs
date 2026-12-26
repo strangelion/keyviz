@@ -37,6 +37,7 @@ namespace Keyviz.Windows
         private bool _suppressNextReposition;
         private DisplayInfo _lastDisplay = DisplayService.GetPrimaryDisplay();
         private readonly Dictionary<long, GroupVisualEntry> _activeVisuals = new();
+        private readonly List<GroupVisualEntry> _exitingVisuals = new();
         private string _lastStyleSignature = string.Empty;
         private string _lastRenderSignature = string.Empty;
         private int _fadeOutGen;
@@ -109,21 +110,32 @@ namespace Keyviz.Windows
             _isFadingOut = false;
             KeycapStreamHost.BeginAnimation(OpacityProperty, null);
             KeycapStreamHost.Opacity = 1.0;
+            KeycapStreamHost.RenderTransform = Transform.Identity;
+        }
+
+        private static void DisposeGroupVisualEntry(GroupVisualEntry entry)
+        {
+            GlassBrushes.StopRainbowRimAnimation(entry.RainbowRim);
+            GlassBrushes.StopRainbowRimAnimation(entry.RootBorder.BorderBrush);
+            entry.LiquidBridge?.Detach();
+            foreach (var (_, _, ctrl) in entry.Keys)
+            {
+                ctrl.StopAllEffects();
+            }
         }
 
         private void ClearActiveVisuals()
         {
             foreach (var entry in _activeVisuals.Values)
             {
-                GlassBrushes.StopRainbowRimAnimation(entry.RainbowRim);
-                GlassBrushes.StopRainbowRimAnimation(entry.RootBorder.BorderBrush);
-                entry.LiquidBridge?.Detach();
-                foreach (var (_, _, ctrl) in entry.Keys)
-                {
-                    ctrl.StopAllEffects();
-                }
+                DisposeGroupVisualEntry(entry);
             }
             _activeVisuals.Clear();
+            foreach (var exiting in _exitingVisuals)
+            {
+                DisposeGroupVisualEntry(exiting);
+            }
+            _exitingVisuals.Clear();
             KeycapStreamHost.Children.Clear();
             _lastStyleSignature = string.Empty;
         }
@@ -198,28 +210,25 @@ namespace Keyviz.Windows
 
             if (!shouldShow)
             {
-                if (_isShown && !string.Equals(cfg.Appearance.Animation, "none", StringComparison.OrdinalIgnoreCase))
+                string exitAnim = ResolveExitAnimation(cfg.Appearance);
+                if (_isShown && !string.Equals(exitAnim, "none", StringComparison.OrdinalIgnoreCase))
                 {
                     if (_isFadingOut) return;
                     _isFadingOut = true;
                     int gen = ++_fadeOutGen;
-                    var anim = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(160))
-                    {
-                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-                    };
-                    Timeline.SetDesiredFrameRate(anim, 60);
-                    anim.Completed += (_, _) =>
+                    int exitDur = Math.Clamp((int)Math.Round(cfg.Appearance.AnimationDurationMs * 0.92), 140, 620);
+                    PlayExitAnimation(KeycapStreamHost, exitAnim, exitDur, () =>
                     {
                         if (gen == _fadeOutGen && !_editMode)
                         {
                             _isFadingOut = false;
                             KeycapStreamHost.BeginAnimation(OpacityProperty, null);
                             KeycapStreamHost.Opacity = 1.0;
+                            KeycapStreamHost.RenderTransform = Transform.Identity;
                             ClearActiveVisuals();
                             HideNative();
                         }
-                    };
-                    KeycapStreamHost.BeginAnimation(OpacityProperty, anim);
+                    });
                     return;
                 }
 
@@ -274,7 +283,9 @@ namespace Keyviz.Windows
             double bleed = includeEditBarHeight ? 0 : LiveAnimBleedDip;
             EditBorder.Margin = new Thickness(bleed);
 
-            // Remove expired groups no longer in state list
+            // Remove expired groups no longer in state list (with smooth exit animation when enabled)
+            string exitAnimKind = ResolveExitAnimation(cfg.Appearance);
+            bool animateExit = !includeEditBarHeight && !string.Equals(exitAnimKind, "none", StringComparison.OrdinalIgnoreCase);
             var liveIds = new HashSet<long>();
             for (int i = 0; i < groups.Count; i++)
             {
@@ -284,12 +295,26 @@ namespace Keyviz.Windows
             {
                 if (_activeVisuals.TryGetValue(staleId, out var stale))
                 {
-                    GlassBrushes.StopRainbowRimAnimation(stale.RainbowRim);
-                    GlassBrushes.StopRainbowRimAnimation(stale.RootBorder.BorderBrush);
-                    stale.LiquidBridge?.Detach();
-                    foreach (var (_, _, ctrl) in stale.Keys) ctrl.StopAllEffects();
-                    KeycapStreamHost.Children.Remove(stale.RootBorder);
                     _activeVisuals.Remove(staleId);
+                    if (animateExit && _isShown)
+                    {
+                        _exitingVisuals.Add(stale);
+                        int exitDur = Math.Clamp((int)Math.Round(cfg.Appearance.AnimationDurationMs * 0.85), 130, 480);
+                        var captured = stale;
+                        PlayExitAnimation(captured.RootBorder, exitAnimKind, exitDur, () =>
+                        {
+                            if (_exitingVisuals.Remove(captured))
+                            {
+                                DisposeGroupVisualEntry(captured);
+                                KeycapStreamHost.Children.Remove(captured.RootBorder);
+                            }
+                        });
+                    }
+                    else
+                    {
+                        DisposeGroupVisualEntry(stale);
+                        KeycapStreamHost.Children.Remove(stale.RootBorder);
+                    }
                 }
             }
 
@@ -362,10 +387,11 @@ namespace Keyviz.Windows
 
                             if (animateEnabled && isLatestGroup)
                             {
-                                PrepareEntryAnimation(keycap, animKind);
+                                string joinAnim = dropletBridge && animKind is "fade" or "liquid-bud" ? "liquid-bud" : animKind;
+                                PrepareEntryAnimation(keycap, joinAnim, isJoiningGroup: true);
                                 var target = keycap;
                                 int dur = cfg.Appearance.AnimationDurationMs;
-                                pendingStarts.Add(() => StartEntryAnimation(target, animKind, dur, 0));
+                                pendingStarts.Add(() => StartEntryAnimation(target, joinAnim, dur, 0, isJoiningGroup: true));
                             }
                             if (playKeyEffect && isLatestGroup)
                                 pendingStarts.Add(() => keycap.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs));
@@ -667,6 +693,7 @@ namespace Keyviz.Windows
             var sb = new StringBuilder(180);
             sb.Append(cfg.Appearance.KeycapStyle).Append('|')
               .Append(cfg.Appearance.Animation).Append('|')
+              .Append(cfg.Appearance.ExitAnimation).Append('|')
               .Append(cfg.Appearance.KeycapEffect).Append('|')
               .Append(cfg.Appearance.Alignment).Append('|')
               .Append(cfg.Appearance.FlexDirection).Append('|')
@@ -825,7 +852,17 @@ namespace Keyviz.Windows
             }
         }
 
-        internal static void PrepareEntryAnimation(UIElement el, string? animation)
+        public static string ResolveExitAnimation(AppearanceSettings appearance)
+        {
+            string? exit = appearance.ExitAnimation?.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(exit) || exit == "auto")
+            {
+                return appearance.Animation?.Trim().ToLowerInvariant() ?? "fade";
+            }
+            return exit;
+        }
+
+        internal static void PrepareEntryAnimation(UIElement el, string? animation, bool isJoiningGroup = false)
         {
             el.BeginAnimation(OpacityProperty, null);
             switch (animation?.ToLowerInvariant())
@@ -900,6 +937,72 @@ namespace Keyviz.Windows
                     break;
                 }
 
+                case "liquid-bud":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(isJoiningGroup ? 0.42 : 0.34, isJoiningGroup ? 0.72 : 0.34));
+                    tg.Children.Add(new TranslateTransform(isJoiningGroup ? -24 : 0, isJoiningGroup ? 0 : 8));
+                    el.RenderTransformOrigin = new Point(isJoiningGroup ? 0.15 : 0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                case "jelly-pop":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(0.35, 0.35));
+                    tg.Children.Add(new SkewTransform(0, 0));
+                    tg.Children.Add(new TranslateTransform(0, 14));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                case "flip-3d":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(0.96, 0.12));
+                    tg.Children.Add(new SkewTransform(-14, 0));
+                    tg.Children.Add(new TranslateTransform(0, -12));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                case "bloom":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(0.48, 0.48));
+                    tg.Children.Add(new RotateTransform(-11));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                case "vortex":
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(0.38, 0.38));
+                    tg.Children.Add(new RotateTransform(-26));
+                    tg.Children.Add(new TranslateTransform(-20, 4));
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = tg;
+                    el.Opacity = 0.0;
+                    break;
+                }
+
+                case "elastic-curtain":
+                {
+                    el.RenderTransformOrigin = new Point(0.5, 0.5);
+                    el.RenderTransform = new ScaleTransform(0.16, 0.86);
+                    el.Opacity = 0.0;
+                    break;
+                }
+
                 default:
                     el.Opacity = 1.0;
                     el.RenderTransform = Transform.Identity;
@@ -924,7 +1027,18 @@ namespace Keyviz.Windows
             return anim;
         }
 
-        private static void StartEntryAnimation(UIElement el, string? animation, int durationMs, int staggerIndex)
+        private static DoubleAnimationUsingKeyFrames MakeKeyFrames(TimeSpan dur, TimeSpan delay, params (double Pct, double Val)[] pts)
+        {
+            var anim = new DoubleAnimationUsingKeyFrames { Duration = dur, BeginTime = delay };
+            foreach (var (pct, val) in pts)
+            {
+                anim.KeyFrames.Add(new SplineDoubleKeyFrame(val, KeyTime.FromPercent(pct), new KeySpline(0.22, 0.8, 0.32, 1.0)));
+            }
+            Timeline.SetDesiredFrameRate(anim, 60);
+            return anim;
+        }
+
+        private static void StartEntryAnimation(UIElement el, string? animation, int durationMs, int staggerIndex, bool isJoiningGroup = false)
         {
             var dur = TimeSpan.FromMilliseconds(Math.Max(90, durationMs));
             var opDur = TimeSpan.FromMilliseconds(Math.Max(80, durationMs * 0.72));
@@ -1019,7 +1133,304 @@ namespace Keyviz.Windows
                         wtr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(15, 0, dur, delay, back));
                     }
                     break;
+
+                case "liquid-bud":
+                    if (el.RenderTransform is TransformGroup ltg && ltg.Children.Count >= 2 &&
+                        ltg.Children[0] is ScaleTransform lsc && ltg.Children[1] is TranslateTransform ltr)
+                    {
+                        var lDur = TimeSpan.FromMilliseconds(Math.Max(180, durationMs + 120));
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        if (isJoiningGroup)
+                        {
+                            lsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeKeyFrames(lDur, delay, (0.0, 0.42), (0.48, 1.08), (0.76, 0.97), (1.0, 1.0)));
+                            lsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeKeyFrames(lDur, delay, (0.0, 0.72), (0.48, 0.94), (0.76, 1.03), (1.0, 1.0)));
+                            ltr.BeginAnimation(TranslateTransform.XProperty, MakeAnim(-24, 0, lDur, delay, expEase));
+                        }
+                        else
+                        {
+                            lsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeKeyFrames(lDur, delay, (0.0, 0.34), (0.42, 1.12), (0.72, 0.96), (1.0, 1.0)));
+                            lsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeKeyFrames(lDur, delay, (0.0, 0.34), (0.42, 0.89), (0.72, 1.04), (1.0, 1.0)));
+                            ltr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(8, 0, lDur, delay, expEase));
+                        }
+                    }
+                    break;
+
+                case "jelly-pop":
+                    if (el.RenderTransform is TransformGroup jtg && jtg.Children.Count >= 3 &&
+                        jtg.Children[0] is ScaleTransform jsc && jtg.Children[1] is SkewTransform jsk && jtg.Children[2] is TranslateTransform jtr)
+                    {
+                        var jDur = TimeSpan.FromMilliseconds(Math.Max(260, durationMs + 180));
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        jsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeKeyFrames(jDur, delay, (0.0, 0.35), (0.34, 1.22), (0.58, 0.90), (0.80, 1.04), (1.0, 1.0)));
+                        jsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeKeyFrames(jDur, delay, (0.0, 0.35), (0.34, 0.78), (0.58, 1.12), (0.80, 0.96), (1.0, 1.0)));
+                        jsk.BeginAnimation(SkewTransform.AngleXProperty, MakeKeyFrames(jDur, delay, (0.0, 0.0), (0.35, -5.0), (0.62, 2.5), (1.0, 0.0)));
+                        jtr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(14, 0, jDur, delay, expEase));
+                    }
+                    break;
+
+                case "flip-3d":
+                    if (el.RenderTransform is TransformGroup fltg && fltg.Children.Count >= 3 &&
+                        fltg.Children[0] is ScaleTransform flsc && fltg.Children[1] is SkewTransform flsk && fltg.Children[2] is TranslateTransform fltr)
+                    {
+                        var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.28 };
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        flsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.96, 1.0, dur, delay, cubicEase));
+                        flsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.12, 1.0, dur, delay, back));
+                        flsk.BeginAnimation(SkewTransform.AngleXProperty, MakeAnim(-14, 0, dur, delay, expEase));
+                        fltr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(-12, 0, dur, delay, expEase));
+                    }
+                    break;
+
+                case "bloom":
+                    if (el.RenderTransform is TransformGroup btg && btg.Children.Count >= 2 &&
+                        btg.Children[0] is ScaleTransform bsc && btg.Children[1] is RotateTransform brot)
+                    {
+                        var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.36 };
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        bsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.48, 1.0, dur, delay, back));
+                        bsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.48, 1.0, dur, delay, back));
+                        brot.BeginAnimation(RotateTransform.AngleProperty, MakeAnim(-11, 0, dur, delay, back));
+                    }
+                    break;
+
+                case "vortex":
+                    if (el.RenderTransform is TransformGroup vtg && vtg.Children.Count >= 3 &&
+                        vtg.Children[0] is ScaleTransform vsc && vtg.Children[1] is RotateTransform vrot && vtg.Children[2] is TranslateTransform vtr)
+                    {
+                        var vDur = TimeSpan.FromMilliseconds(Math.Max(160, durationMs + 70));
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        vsc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.38, 1.0, vDur, delay, expEase));
+                        vsc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.38, 1.0, vDur, delay, expEase));
+                        vrot.BeginAnimation(RotateTransform.AngleProperty, MakeAnim(-26, 0, vDur, delay, expEase));
+                        vtr.BeginAnimation(TranslateTransform.XProperty, MakeAnim(-20, 0, vDur, delay, expEase));
+                        vtr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(4, 0, vDur, delay, expEase));
+                    }
+                    break;
+
+                case "elastic-curtain":
+                    if (el.RenderTransform is ScaleTransform esc)
+                    {
+                        var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.36 };
+                        el.BeginAnimation(OpacityProperty, MakeAnim(0.0, 1.0, opDur, delay, cubicEase));
+                        esc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(0.16, 1.0, dur, delay, back));
+                        esc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(0.86, 1.0, dur, delay, cubicEase));
+                    }
+                    break;
             }
+        }
+
+        public static void PlayExitAnimation(UIElement el, string? animation, int durationMs, Action? onCompleted = null)
+        {
+            string kind = animation?.Trim().ToLowerInvariant() ?? "fade";
+            if (kind == "none")
+            {
+                el.BeginAnimation(OpacityProperty, null);
+                el.Opacity = 0.0;
+                onCompleted?.Invoke();
+                return;
+            }
+
+            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 110, 620));
+            var delay = TimeSpan.Zero;
+            var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+            var backIn = new BackEase { EasingMode = EasingMode.EaseIn, Amplitude = 0.32 };
+
+            double curOp = double.IsFinite(el.Opacity) ? Math.Clamp(el.Opacity, 0.05, 1.0) : 1.0;
+            var opAnim = MakeAnim(curOp, 0.0, dur, delay, easeIn);
+            if (onCompleted != null)
+            {
+                opAnim.Completed += (_, _) => onCompleted();
+            }
+
+            el.RenderTransformOrigin = new Point(0.5, 0.5);
+
+            switch (kind)
+            {
+                case "zoom":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    el.RenderTransform = sc;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.78, dur, delay, easeIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.78, dur, delay, easeIn));
+                    break;
+                }
+
+                case "spring":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    el.RenderTransform = sc;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.58, dur, delay, backIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.58, dur, delay, backIn));
+                    break;
+                }
+
+                case "float":
+                {
+                    var tr = new TranslateTransform(0, 0);
+                    el.RenderTransform = tr;
+                    tr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(0, -18, dur, delay, easeIn));
+                    break;
+                }
+
+                case "drop":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var tr = new TranslateTransform(0, 0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(tr);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.92, dur, delay, easeIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.92, dur, delay, easeIn));
+                    tr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(0, 20, dur, delay, easeIn));
+                    break;
+                }
+
+                case "slide":
+                {
+                    var tr = new TranslateTransform(0, 0);
+                    el.RenderTransform = tr;
+                    tr.BeginAnimation(TranslateTransform.XProperty, MakeAnim(0, -24, dur, delay, easeIn));
+                    break;
+                }
+
+                case "pop-tilt":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var rot = new RotateTransform(0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(rot);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.72, dur, delay, backIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.72, dur, delay, backIn));
+                    rot.BeginAnimation(RotateTransform.AngleProperty, MakeAnim(0, 6.5, dur, delay, easeIn));
+                    break;
+                }
+
+                case "typewriter":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var tr = new TranslateTransform(0, 0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(tr);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.88, dur, delay, easeIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.88, dur, delay, easeIn));
+                    tr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(0, -10, dur, delay, easeIn));
+                    break;
+                }
+
+                case "wave":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var tr = new TranslateTransform(0, 0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(tr);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.82, dur, delay, easeIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.82, dur, delay, easeIn));
+                    tr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(0, 16, dur, delay, easeIn));
+                    break;
+                }
+
+                case "liquid-bud":
+                {
+                    // Surface-tension liquid contraction back into a droplet before vanishing
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var tr = new TranslateTransform(0, 0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(tr);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeKeyFrames(dur, delay, (0.0, 1.0), (0.28, 1.05), (1.0, 0.46)));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeKeyFrames(dur, delay, (0.0, 1.0), (0.28, 0.92), (1.0, 0.56)));
+                    tr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(0, 6, dur, delay, easeIn));
+                    break;
+                }
+
+                case "jelly-pop":
+                {
+                    // Quick gelatin squash anticipation before snapping out
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var sk = new SkewTransform(0, 0);
+                    var tr = new TranslateTransform(0, 0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(sk);
+                    tg.Children.Add(tr);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeKeyFrames(dur, delay, (0.0, 1.0), (0.30, 1.15), (1.0, 0.40)));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeKeyFrames(dur, delay, (0.0, 1.0), (0.30, 0.82), (1.0, 0.40)));
+                    sk.BeginAnimation(SkewTransform.AngleXProperty, MakeKeyFrames(dur, delay, (0.0, 0.0), (0.32, 4.0), (1.0, -3.0)));
+                    tr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(0, 12, dur, delay, easeIn));
+                    break;
+                }
+
+                case "flip-3d":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var sk = new SkewTransform(0, 0);
+                    var tr = new TranslateTransform(0, 0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(sk);
+                    tg.Children.Add(tr);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.10, dur, delay, easeIn));
+                    sk.BeginAnimation(SkewTransform.AngleXProperty, MakeAnim(0, 14, dur, delay, easeIn));
+                    tr.BeginAnimation(TranslateTransform.YProperty, MakeAnim(0, -10, dur, delay, easeIn));
+                    break;
+                }
+
+                case "bloom":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var rot = new RotateTransform(0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(rot);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.50, dur, delay, easeIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.50, dur, delay, easeIn));
+                    rot.BeginAnimation(RotateTransform.AngleProperty, MakeAnim(0, 11, dur, delay, easeIn));
+                    break;
+                }
+
+                case "vortex":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    var rot = new RotateTransform(0);
+                    var tr = new TranslateTransform(0, 0);
+                    var tg = new TransformGroup();
+                    tg.Children.Add(sc);
+                    tg.Children.Add(rot);
+                    tg.Children.Add(tr);
+                    el.RenderTransform = tg;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.34, dur, delay, easeIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.34, dur, delay, easeIn));
+                    rot.BeginAnimation(RotateTransform.AngleProperty, MakeAnim(0, 26, dur, delay, easeIn));
+                    tr.BeginAnimation(TranslateTransform.XProperty, MakeAnim(0, 22, dur, delay, easeIn));
+                    break;
+                }
+
+                case "elastic-curtain":
+                {
+                    var sc = new ScaleTransform(1.0, 1.0);
+                    el.RenderTransform = sc;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, MakeAnim(1.0, 0.14, dur, delay, easeIn));
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, MakeAnim(1.0, 0.88, dur, delay, easeIn));
+                    break;
+                }
+
+                default: // "fade"
+                    el.RenderTransform = Transform.Identity;
+                    break;
+            }
+
+            el.BeginAnimation(OpacityProperty, opAnim);
         }
     }
 }

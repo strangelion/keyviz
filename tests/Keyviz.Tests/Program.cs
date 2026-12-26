@@ -78,6 +78,7 @@ namespace Keyviz.Tests
             Run("ColorMath HSV/RGB roundtrips accurately and ColorWheelPicker initializes cleanly (STA)", TestColorMathHsvAndColorWheel);
             Run("Gamepad buttons render in KeycapStreamWindow including Liquid Glass optical tint (STA)", TestGamepadKeycapStreamRenderingAndLiquidTint);
             Run("Droplet effect fuses adjacent keycaps with LiquidBridgeLayer metaball bridges (STA)", TestInterKeycapLiquidBridge);
+            Run("Special entry animations and choreographed exit animations complete cleanly (STA)", TestSpecialEntryAndExitAnimations);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -2313,6 +2314,93 @@ namespace Keyviz.Tests
                     {
                         win.Close();
                     }
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestSpecialEntryAndExitAnimations()
+        {
+            var cfg = new AppConfig();
+            cfg.Appearance.Animation = "liquid-bud";
+            cfg.Appearance.ExitAnimation = "auto";
+            Assert(KeycapStreamWindow.ResolveExitAnimation(cfg.Appearance) == "liquid-bud",
+                "Auto exit animation must follow entry animation");
+
+            cfg.Appearance.ExitAnimation = "vortex";
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg))!;
+            Assert(restored.Appearance.Animation == "liquid-bud" && restored.Appearance.ExitAnimation == "vortex",
+                "Animation and ExitAnimation must roundtrip cleanly through JSON");
+            Assert(KeycapStreamWindow.ResolveExitAnimation(restored.Appearance) == "vortex",
+                "Explicit exit animation must override auto");
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    string[] newEntries = { "liquid-bud", "jelly-pop", "flip-3d", "bloom", "vortex", "elastic-curtain" };
+                    foreach (var kind in newEntries)
+                    {
+                        var el = new Border { Width = 60, Height = 40, Background = Brushes.White };
+                        KeycapStreamWindow.PlayEntryAnimation(el, kind, 140);
+                        Assert(el.HasAnimatedProperties, $"Entry animation '{kind}' must animate Opacity");
+                        Assert(el.RenderTransform != Transform.Identity, $"Entry animation '{kind}' must configure RenderTransform");
+                    }
+
+                    var hostWin = new Window
+                    {
+                        Width = 200,
+                        Height = 120,
+                        ShowInTaskbar = false,
+                        WindowStyle = WindowStyle.None,
+                        AllowsTransparency = true,
+                        Background = Brushes.Transparent,
+                        Left = -3000,
+                        Top = -3000
+                    };
+                    var exitEl = new Border { Width = 60, Height = 40, Background = Brushes.White, Opacity = 1.0 };
+                    hostWin.Content = exitEl;
+                    hostWin.Show();
+                    try
+                    {
+                        string[] exits = { "liquid-bud", "jelly-pop", "flip-3d", "vortex" };
+                        foreach (var kind in exits)
+                        {
+                            exitEl.BeginAnimation(UIElement.OpacityProperty, null);
+                            exitEl.Opacity = 1.0;
+                            exitEl.RenderTransform = Transform.Identity;
+                            bool completed = false;
+                            var frame = new System.Windows.Threading.DispatcherFrame();
+                            var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+                            timeout.Tick += (_, _) => { timeout.Stop(); frame.Continue = false; };
+                            timeout.Start();
+
+                            KeycapStreamWindow.PlayExitAnimation(exitEl, kind, 120, () =>
+                            {
+                                completed = true;
+                                timeout.Stop();
+                                frame.Continue = false;
+                            });
+                            System.Windows.Threading.Dispatcher.PushFrame(frame);
+
+                            Assert(completed, $"Exit animation '{kind}' must invoke completion callback");
+                            Assert(exitEl.Opacity < 0.05, $"Exit animation '{kind}' must end at Opacity ~0, got {exitEl.Opacity}");
+                        }
+                    }
+                    finally
+                    {
+                        hostWin.Close();
+                    }
+
+                    var noneEl = new Border { Opacity = 1.0 };
+                    bool noneCompleted = false;
+                    KeycapStreamWindow.PlayExitAnimation(noneEl, "none", 120, () => noneCompleted = true);
+                    Assert(noneCompleted && noneEl.Opacity == 0.0, "Exit animation 'none' must hide and complete immediately");
                 }
                 catch (Exception ex) { error = ex; }
             });

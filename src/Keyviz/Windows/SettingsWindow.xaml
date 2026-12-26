@@ -1902,7 +1902,12 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="进入动画" Style="{StaticResource RowLabel}"/>
                                     <ComboBox Grid.Column="1" x:Name="KcAnimCombo" Width="220" SelectionChanged="KeycapAnimation_Changed">
-                                        <ComboBoxItem Content="无动画 (None)" Tag="none"/>
+                                        <ComboBoxItem Content="液滴析出 (Liquid Bud)" Tag="liquid-bud"/>
+                                        <ComboBoxItem Content="果冻弹现 (Jelly Pop)" Tag="jelly-pop"/>
+                                        <ComboBoxItem Content="卡片翻转 (Card Flip)" Tag="flip-3d"/>
+                                        <ComboBoxItem Content="花瓣绽放 (Petal Bloom)" Tag="bloom"/>
+                                        <ComboBoxItem Content="旋涡切入 (Vortex Spin)" Tag="vortex"/>
+                                        <ComboBoxItem Content="帷幕拉开 (Elastic Curtain)" Tag="elastic-curtain"/>
                                         <ComboBoxItem Content="淡入淡出 (Fade)" Tag="fade"/>
                                         <ComboBoxItem Content="缩放弹出 (Zoom)" Tag="zoom"/>
                                         <ComboBoxItem Content="弹性回弹 (Spring)" Tag="spring"/>
@@ -1912,6 +1917,37 @@
                                         <ComboBoxItem Content="倾斜弹入 (Pop Tilt)" Tag="pop-tilt"/>
                                         <ComboBoxItem Content="打字机落键 (Typewriter)" Tag="typewriter"/>
                                         <ComboBoxItem Content="波浪错落 (Wave)" Tag="wave"/>
+                                        <ComboBoxItem Content="无动画 (None)" Tag="none"/>
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="消失动画" Style="{StaticResource RowLabel}"/>
+                                        <TextBlock Text="按键停留结束时的退场效果，默认自动匹配进入动画的对称退场" Style="{StaticResource RowDesc}"/>
+                                    </StackPanel>
+                                    <ComboBox Grid.Column="1" x:Name="KcExitAnimCombo" Width="220" SelectionChanged="KeycapExitAnimation_Changed">
+                                        <ComboBoxItem Content="自动匹配进入动画 (Auto)" Tag="auto"/>
+                                        <ComboBoxItem Content="液滴收束 (Liquid Bud)" Tag="liquid-bud"/>
+                                        <ComboBoxItem Content="果冻弹缩 (Jelly Pop)" Tag="jelly-pop"/>
+                                        <ComboBoxItem Content="卡片折收 (Card Flip)" Tag="flip-3d"/>
+                                        <ComboBoxItem Content="花瓣收拢 (Petal Bloom)" Tag="bloom"/>
+                                        <ComboBoxItem Content="旋涡卷走 (Vortex Spin)" Tag="vortex"/>
+                                        <ComboBoxItem Content="帷幕合拢 (Elastic Curtain)" Tag="elastic-curtain"/>
+                                        <ComboBoxItem Content="柔和淡出 (Fade)" Tag="fade"/>
+                                        <ComboBoxItem Content="缩放收起 (Zoom)" Tag="zoom"/>
+                                        <ComboBoxItem Content="弹性回缩 (Spring)" Tag="spring"/>
+                                        <ComboBoxItem Content="轻盈飘散 (Float)" Tag="float"/>
+                                        <ComboBoxItem Content="重力沉落 (Drop)" Tag="drop"/>
+                                        <ComboBoxItem Content="横向滑出 (Slide)" Tag="slide"/>
+                                        <ComboBoxItem Content="倾斜收起 (Pop Tilt)" Tag="pop-tilt"/>
+                                        <ComboBoxItem Content="打字机抬键 (Typewriter)" Tag="typewriter"/>
+                                        <ComboBoxItem Content="波浪退场 (Wave)" Tag="wave"/>
+                                        <ComboBoxItem Content="立即消失 (None)" Tag="none"/>
                                     </ComboBox>
                                 </Grid>
 
@@ -2067,8 +2103,12 @@
             <Border x:Name="KeycapPreviewCard" Grid.Row="2" Style="{StaticResource CardStyle}" Padding="12" Margin="0,10,0,0">
                 <StackPanel>
                     <DockPanel LastChildFill="True">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" x:Name="KeycapPreviewReplay"
-                                Content="播放动效" Padding="9,4" Click="ReplayAnimPreview_Click"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Style="{StaticResource SecondaryBtn}" x:Name="KeycapPreviewExitReplay"
+                                    Content="预览消失" Padding="9,4" Margin="0,0,6,0" Click="ReplayExitPreview_Click"/>
+                            <Button Style="{StaticResource SecondaryBtn}" x:Name="KeycapPreviewReplay"
+                                    Content="播放动效" Padding="9,4" Click="ReplayAnimPreview_Click"/>
+                        </StackPanel>
                         <TextBlock Text="实时预览" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Border x:Name="KeycapPreviewStage" CornerRadius="9" Margin="0,6,0,0" Padding="16,14" ClipToBounds="True">
