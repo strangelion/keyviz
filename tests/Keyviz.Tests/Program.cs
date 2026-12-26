@@ -2260,6 +2260,35 @@ namespace Keyviz.Tests
                         Assert(gapCenterAlpha > 200, $"Center of 11px gap must be smoothly fused liquid, got alpha={gapCenterAlpha}");
                         Assert(gapTopCornerAlpha < 30, $"Top of 11px gap must pinch inward as concave liquid waist, got alpha={gapTopCornerAlpha}");
 
+                        // Verify saddle center has zero X-crease singularity (smooth gradient across vertical center of neck)
+                        int neckAboveLuma = px[(35 * 160 + 85) * 4 + 2] + px[(35 * 160 + 85) * 4 + 1] + px[(35 * 160 + 85) * 4];
+                        int neckBelowLuma = px[(41 * 160 + 85) * 4 + 2] + px[(41 * 160 + 85) * 4 + 1] + px[(41 * 160 + 85) * 4];
+                        Assert(Math.Abs(neckAboveLuma - neckBelowLuma) < 90,
+                            $"Neck saddle center must transition smoothly without X-pinch crease (diff={Math.Abs(neckAboveLuma - neckBelowLuma)})");
+
+                        // Verify Clear mode inner rim has smooth anti-aliasing (intermediate alpha values, not hard binary step)
+                        var clearBmp = LiquidGlassRefractor.RenderMetaballGroup(
+                            null, 0, 0, 320, 152,
+                            new[]
+                            {
+                                new MetaballKeyRect(20, 24, 140, 104, 24, Colors.White, Colors.Cyan),
+                                new MetaballKeyRect(182, 24, 108, 104, 24, Colors.White, Colors.Cyan)
+                            },
+                            new MetaballRenderOptions(
+                                IsLiquidGlass: false, IsTransparentClear: true, UseRealBackdrop: false,
+                                RainbowRim: true, RainbowPhase: 0.1, Refraction: 1.0, Dispersion: 0.45,
+                                BlurRadius: 4, Saturation: 1.18, BorderWidth: 4.0, SmoothK: 68.0,
+                                AccentColor: Colors.Cyan));
+                        Assert(clearBmp != null, "Clear metaball rim must render");
+                        byte[] cpx = new byte[320 * 152 * 4];
+                        clearBmp!.CopyPixels(cpx, 320 * 4, 0);
+                        int midAlphaCount = 0;
+                        for (int i = 3; i < cpx.Length; i += 4)
+                        {
+                            if (cpx[i] > 20 && cpx[i] < 210) midAlphaCount++;
+                        }
+                        Assert(midAlphaCount > 80, $"Clear metaball rim must have smooth anti-aliased transition pixels, got {midAlphaCount}");
+
                         bridge.Detach();
                         Assert(!bridge.IsAnimating && !bridge.IsBridgeEnabled, "Detach must cleanly stop animation and disable bridge");
                     }

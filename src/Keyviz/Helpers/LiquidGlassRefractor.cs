@@ -398,29 +398,36 @@ namespace Keyviz.Helpers
             int width,
             int height,
             System.Collections.Generic.IReadOnlyList<MetaballKeyRect> keys,
-            MetaballRenderOptions opts)
+            MetaballRenderOptions opts,
+            double backdropScaleX = 1.0,
+            double backdropScaleY = 1.0)
         {
             if (keys == null || keys.Count == 0 || width < 6 || height < 6) return null;
-            width = Math.Min(width, 1600);
-            height = Math.Min(height, 400);
-            if ((long)width * height > 480_000) return null;
+            width = Math.Min(width, 2000);
+            height = Math.Min(height, 560);
+            if ((long)width * height > 960_000) return null;
 
             double refraction = double.IsFinite(opts.Refraction) ? Math.Clamp(opts.Refraction, 0.0, 2.5) : 1.0;
             double dispersion = double.IsFinite(opts.Dispersion) ? Math.Clamp(opts.Dispersion, 0.0, 1.2) : 0.45;
             int blurRadius = Math.Clamp(opts.BlurRadius, 0, 16);
             double saturation = double.IsFinite(opts.Saturation) ? Math.Clamp(opts.Saturation, 0.5, 2.2) : 1.18;
-            double borderW = double.IsFinite(opts.BorderWidth) ? Math.Clamp(opts.BorderWidth, 0.0, 6.0) : 1.6;
-            double smoothK = double.IsFinite(opts.SmoothK) ? Math.Clamp(opts.SmoothK, 2.0, 64.0) : 32.0;
+            double borderW = double.IsFinite(opts.BorderWidth) ? Math.Clamp(opts.BorderWidth, 0.0, 12.0) : 1.6;
+            double smoothK = double.IsFinite(opts.SmoothK) ? Math.Clamp(opts.SmoothK, 2.0, 128.0) : 32.0;
             double masterOpacity = double.IsFinite(opts.Opacity) ? Math.Clamp(opts.Opacity, 0.05, 1.0) : 1.0;
+            double bdScaleX = double.IsFinite(backdropScaleX) && backdropScaleX > 0.1 ? backdropScaleX : 1.0;
+            double bdScaleY = double.IsFinite(backdropScaleY) && backdropScaleY > 0.1 ? backdropScaleY : 1.0;
 
             bool hasBackdrop = opts.IsLiquidGlass && opts.UseRealBackdrop &&
                                backdrop != null && backdrop.Pixels != null &&
                                backdrop.Width > 0 && backdrop.Height > 0 &&
                                backdrop.Pixels.Length >= (long)backdrop.Width * backdrop.Height * 4;
 
+            // Sample backdrop at its native pixel resolution (avoids unnecessary over-blurring when supersampling SDF at 2x)
+            int bdW = Math.Max(4, (int)Math.Ceiling(width / bdScaleX));
+            int bdH = Math.Max(4, (int)Math.Ceiling(height / bdScaleY));
             int pad = hasBackdrop ? Math.Clamp((int)Math.Ceiling(refraction * 14.0 + blurRadius + 4), 4, 28) : 0;
-            int srcW = width + pad * 2;
-            int srcH = height + pad * 2;
+            int srcW = bdW + pad * 2;
+            int srcH = bdH + pad * 2;
             byte[]? patch = null;
             if (hasBackdrop)
             {
@@ -487,7 +494,7 @@ namespace Keyviz.Helpers
 
             for (int gy = 0; gy < gh; gy++)
             {
-                double py = gy - 0.5; // gy=1 -> y=0.5
+                double py = gy - 0.5;
                 int gRow = gy * gw;
                 bool insideImgY = gy >= 1 && gy <= height;
                 int imgRow = (gy - 1) * width;
@@ -496,7 +503,6 @@ namespace Keyviz.Helpers
                 {
                     double px = gx - 0.5;
 
-                    // Key 0 base
                     double d = RoundedRectSdf(px - cx[0], py - cy[0], ihw[0], ihh[0], rad[0]);
                     double cr = fillR[0], cg = fillG[0], cb = fillB[0], ca = fillA[0];
                     double br = rimR[0], bg = rimG[0], bb = rimB[0];
@@ -504,7 +510,6 @@ namespace Keyviz.Helpers
                     for (int i = 1; i < n; i++)
                     {
                         double di = RoundedRectSdf(px - cx[i], py - cy[i], ihw[i], ihh[i], rad[i]);
-                        // Polynomial smooth-minimum (C1/C2 smooth metaball union)
                         double h = Math.Clamp(0.5 + 0.5 * (di - d) / smoothK, 0.0, 1.0);
                         d = di * (1.0 - h) + d * h - smoothK * h * (1.0 - h);
 
@@ -536,42 +541,54 @@ namespace Keyviz.Helpers
                 }
             }
 
-            // Step 2: Shade unified metaball surface using exact central-difference C2 normals
+            // Step 2: Shade unified metaball surface with singularity-free 3D meniscus normals & smooth AA
             byte[] output = new byte[width * height * 4];
-            double bezel = Math.Clamp(minKeyH * 0.36, 8.0, 24.0);
-            double maxBend = 11.5 * refraction;
+            double bezel = Math.Clamp(minKeyH * 0.34, 8.0, 44.0);
+            double maxBend = 10.5 * refraction; // in native backdrop pixels
             double dispScale = dispersion * 0.42;
-            double rimThickness = opts.RainbowRim ? Math.Max(borderW, 2.0) : borderW;
-            double groupCx = width * 0.5;
-            double groupCy = height * 0.5;
+            double rimThickness = opts.RainbowRim ? Math.Max(borderW, 2.0 * bdScaleX) : borderW;
+            double aaHalf = 0.85; // smooth sub-pixel anti-aliasing width
 
             for (int y = 0; y < height; y++)
             {
                 int gRow = (y + 1) * gw;
                 int pRow = y * width;
                 int outRow = y * width * 4;
+                double bdY = y / bdScaleY + pad;
 
                 for (int x = 0; x < width; x++)
                 {
                     int gIdx = gRow + (x + 1);
                     double sdf = sdfGrid[gIdx];
-                    if (sdf > 0.75) continue;
+                    if (sdf > aaHalf * 2.5) continue;
 
-                    double edgeAlpha = sdf > -0.75 ? Math.Clamp((0.75 - sdf) / 1.5, 0.0, 1.0) : 1.0;
-                    double depth = Math.Max(0.0, -sdf);
+                    // Singularity-free true gradient normal:
+                    // At outer perimeter |grad| ≈ 1.0 -> full curved liquid meniscus tilt.
+                    // At saddle centers between fused keycaps |grad| -> 0.0 -> smoothly flattens to (0, 0, 1),
+                    // completely eliminating any X-shaped pinch/bowtie crease in the connecting neck!
+                    double gxGrad = (sdfGrid[gIdx + 1] - sdfGrid[gIdx - 1]) * 0.5;
+                    double gyGrad = (sdfGrid[gIdx + gw] - sdfGrid[gIdx - gw]) * 0.5;
+                    double gSq = gxGrad * gxGrad + gyGrad * gyGrad;
+                    double gMag = Math.Sqrt(gSq);
+                    double gWeight = SmoothStep(0.0, 0.85, gMag);
+                    double invLen = gMag > 1e-5 ? (gWeight / gMag) : 0.0;
+                    double nx = gxGrad * invLen;
+                    double ny = gyGrad * invLen;
 
-                    // Exact smooth outward unit normal from SDF gradient
-                    double gxGrad = sdfGrid[gIdx + 1] - sdfGrid[gIdx - 1];
-                    double gyGrad = sdfGrid[gIdx + gw] - sdfGrid[gIdx - gw];
-                    double gLen = Math.Sqrt(gxGrad * gxGrad + gyGrad * gyGrad);
-                    double nx = gLen > 1e-5 ? gxGrad / gLen : 0.0;
-                    double ny = gLen > 1e-5 ? gyGrad / gLen : 0.0;
+                    // First-order Euclidean distance correction (sdf / |grad|) so outer AA and border stroke
+                    // remain strictly uniform pixel width even inside concave smin valleys!
+                    double euclidSdf = sdf / Math.Max(0.32, gMag);
+                    if (euclidSdf > aaHalf) continue;
+
+                    double edgeAlpha = SmoothStep(aaHalf, -aaHalf, euclidSdf);
+                    double depth = Math.Max(0.0, -euclidSdf);
 
                     int pIdx = pRow + x;
                     double rVal, gVal, bVal, outAlpha;
 
                     double edgeT = Math.Clamp(depth / bezel, 0.0, 1.0);
                     double rimBand = 1.0 - edgeT;
+                    // Damp lighting smoothly where saddle gradient vanishes
                     double topLeftDot = Math.Max(0.0, -(nx * 0.62 + ny * 0.78));
                     double botRightDot = Math.Max(0.0, nx * 0.56 + ny * 0.83);
 
@@ -579,21 +596,20 @@ namespace Keyviz.Helpers
                     {
                         if (hasBackdrop && patch != null)
                         {
-                            double bend = Math.Pow(rimBand, 1.65) * maxBend;
+                            double bend = Math.Pow(rimBand, 1.75) * maxBend;
                             double dispX = -nx * bend;
                             double dispY = -ny * bend;
-                            double baseX = x + pad;
-                            double baseY = y + pad;
+                            double baseX = x / bdScaleX + pad;
 
                             if (dispScale > 0.005 && (Math.Abs(dispX) > 0.05 || Math.Abs(dispY) > 0.05))
                             {
-                                rVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX * (1.0 + dispScale), baseY + dispY * (1.0 + dispScale), 2);
-                                gVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX, baseY + dispY, 1);
-                                bVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX * (1.0 - dispScale), baseY + dispY * (1.0 - dispScale), 0);
+                                rVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX * (1.0 + dispScale), bdY + dispY * (1.0 + dispScale), 2);
+                                gVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX, bdY + dispY, 1);
+                                bVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX * (1.0 - dispScale), bdY + dispY * (1.0 - dispScale), 0);
                             }
                             else
                             {
-                                SampleRgbBilinear(patch, srcW, srcH, baseX + dispX, baseY + dispY, out rVal, out gVal, out bVal);
+                                SampleRgbBilinear(patch, srcW, srcH, baseX + dispX, bdY + dispY, out rVal, out gVal, out bVal);
                             }
 
                             if (Math.Abs(saturation - 1.0) > 0.01)
@@ -604,11 +620,11 @@ namespace Keyviz.Helpers
                                 bVal = luma + (bVal - luma) * saturation;
                             }
 
-                            // Subtle cyan/white crystal glass body wash + top-left specular + bottom-right caustic + Fresnel
-                            double spec = Math.Pow(topLeftDot, 2.2) * rimBand * rimBand * 98.0;
-                            double caustic = Math.Pow(botRightDot, 2.4) * rimBand * rimBand * 56.0;
-                            double fresnel = Math.Pow(1.0 - Math.Clamp(depth / (bezel * 0.52), 0.0, 1.0), 2.2) * 50.0;
-                            double topSheen = Math.Max(0.0, 1.0 - (y / (double)Math.Max(1, height)) * 2.1) * 16.0;
+                            double rimCurve = rimBand * rimBand * gWeight;
+                            double spec = Math.Pow(topLeftDot, 2.2) * rimCurve * 86.0;
+                            double caustic = Math.Pow(botRightDot, 2.4) * rimCurve * 48.0;
+                            double fresnel = Math.Pow(1.0 - Math.Clamp(depth / (bezel * 0.45), 0.0, 1.0), 2.3) * 44.0 * gWeight;
+                            double topSheen = Math.Max(0.0, 1.0 - (y / (double)Math.Max(1, height)) * 2.2) * 14.0;
 
                             rVal += spec + caustic * 0.58 + fresnel + topSheen;
                             gVal += spec + caustic * 0.92 + fresnel + topSheen;
@@ -617,14 +633,14 @@ namespace Keyviz.Helpers
                         }
                         else
                         {
-                            // Translucent liquid glass without real backdrop
-                            double spec = Math.Pow(topLeftDot, 2.0) * rimBand * rimBand * 165.0;
-                            double caustic = Math.Pow(botRightDot, 2.2) * rimBand * rimBand * 110.0;
-                            double fresnel = Math.Pow(rimBand, 2.0) * 95.0;
+                            double rimCurve = rimBand * rimBand * gWeight;
+                            double spec = Math.Pow(topLeftDot, 2.0) * rimCurve * 155.0;
+                            double caustic = Math.Pow(botRightDot, 2.2) * rimCurve * 95.0;
+                            double fresnel = Math.Pow(rimBand, 2.2) * 85.0 * gWeight;
                             rVal = 58 + spec + caustic * 0.55 + fresnel * 0.85;
                             gVal = 110 + spec + caustic * 0.92 + fresnel * 0.95;
                             bVal = 155 + spec + caustic * 1.12 + fresnel;
-                            outAlpha = edgeAlpha * Math.Clamp(0.22 + rimBand * 0.45, 0.22, 0.78);
+                            outAlpha = edgeAlpha * Math.Clamp(0.18 + rimBand * 0.42 * gWeight, 0.18, 0.72);
                         }
                     }
                     else if (opts.IsTransparentClear)
@@ -632,20 +648,19 @@ namespace Keyviz.Helpers
                         rVal = 235;
                         gVal = 248;
                         bVal = 255;
-                        outAlpha = edgeAlpha * (rimThickness > 0.2 && depth <= rimThickness + 0.8 ? 0.92 : 0.04);
+                        outAlpha = edgeAlpha * 0.03;
                     }
                     else
                     {
-                        // Smoothly blended per-keycap colors across the fused metaball liquid neck
                         rVal = blendR[pIdx];
                         gVal = blendG[pIdx];
                         bVal = blendB[pIdx];
                         double baseA = Math.Max(0.35, blendA[pIdx] / 255.0);
 
-                        // Glossy liquid dome specular highlight & subtle lower curvature shading
-                        double spec = Math.Pow(topLeftDot, 2.2) * rimBand * rimBand * 78.0;
-                        double topSheen = Math.Max(0.0, 1.0 - (y / (double)Math.Max(1, height)) * 2.3) * 24.0;
-                        double botShade = Math.Pow(botRightDot, 2.0) * rimBand * 22.0;
+                        double rimCurve = rimBand * rimBand * gWeight;
+                        double spec = Math.Pow(topLeftDot, 2.2) * rimCurve * 72.0;
+                        double topSheen = Math.Max(0.0, 1.0 - (y / (double)Math.Max(1, height)) * 2.3) * 22.0;
+                        double botShade = Math.Pow(botRightDot, 2.0) * rimCurve * 20.0;
 
                         rVal = rVal + spec + topSheen - botShade;
                         gVal = gVal + spec + topSheen - botShade;
@@ -653,12 +668,11 @@ namespace Keyviz.Helpers
                         outAlpha = edgeAlpha * baseA;
                     }
 
-                    // Smooth continuous outer border around the ENTIRE fused metaball perimeter (zero internal vertical walls!)
-                    if (rimThickness > 0.2 && depth < rimThickness + 0.85)
+                    // Razor-smooth anti-aliased continuous outer border around the ENTIRE fused metaball perimeter
+                    if (rimThickness > 0.2 && depth < rimThickness + aaHalf)
                     {
-                        double rimCov = depth <= rimThickness - 0.35
-                            ? 1.0
-                            : Math.Clamp((rimThickness + 0.85 - depth) / 1.2, 0.0, 1.0);
+                        double innerRimAA = SmoothStep(rimThickness + aaHalf, rimThickness - aaHalf, depth);
+                        double rimCov = edgeAlpha * innerRimAA;
 
                         double rr, rg, rb;
                         if (opts.RainbowRim)
@@ -668,11 +682,10 @@ namespace Keyviz.Helpers
                         }
                         else if (opts.IsLiquidGlass)
                         {
-                            // Crisp crystal liquid-glass specular rim
-                            double specBoost = Math.Max(0.25, topLeftDot * 0.85 + botRightDot * 0.65);
-                            rr = 175 + 80 * specBoost;
-                            rg = 215 + 40 * specBoost;
-                            rb = 245 + 10 * specBoost;
+                            double specBoost = Math.Max(0.28, topLeftDot * 0.82 + botRightDot * 0.62);
+                            rr = 178 + 77 * specBoost;
+                            rg = 216 + 39 * specBoost;
+                            rb = 246 + 9 * specBoost;
                         }
                         else
                         {
@@ -681,16 +694,29 @@ namespace Keyviz.Helpers
                             rb = blendRimB[pIdx];
                         }
 
-                        double blendW = rimCov * (opts.IsLiquidGlass && !opts.RainbowRim ? 0.72 : 0.92);
-                        rVal = rVal * (1.0 - blendW) + rr * blendW;
-                        gVal = gVal * (1.0 - blendW) + rg * blendW;
-                        bVal = bVal * (1.0 - blendW) + rb * blendW;
-                        outAlpha = Math.Max(outAlpha, edgeAlpha * blendW);
+                        if (opts.IsTransparentClear)
+                        {
+                            // Pure anti-aliased rim over clear interior (zero jagged inner step!)
+                            double rimAlpha = rimCov * 0.94;
+                            double totalA = Math.Max(outAlpha, rimAlpha);
+                            if (totalA > 1e-4)
+                            {
+                                double wRim = rimAlpha / totalA;
+                                rVal = rVal * (1.0 - wRim) + rr * wRim;
+                                gVal = gVal * (1.0 - wRim) + rg * wRim;
+                                bVal = bVal * (1.0 - wRim) + rb * wRim;
+                            }
+                            outAlpha = totalA;
+                        }
+                        else
+                        {
+                            double blendW = innerRimAA * (opts.IsLiquidGlass && !opts.RainbowRim ? 0.72 : 0.92);
+                            rVal = rVal * (1.0 - blendW) + rr * blendW;
+                            gVal = gVal * (1.0 - blendW) + rg * blendW;
+                            bVal = bVal * (1.0 - blendW) + rb * blendW;
+                            outAlpha = Math.Max(outAlpha, rimCov * (opts.IsLiquidGlass && !opts.RainbowRim ? 0.78 : 0.95));
+                        }
                     }
-
-                    // Keep unused locals quiet
-                    _ = groupCx;
-                    _ = groupCy;
 
                     double a = Math.Clamp(outAlpha * masterOpacity, 0.0, 1.0);
                     int idx = outRow + x * 4;
@@ -705,6 +731,14 @@ namespace Keyviz.Helpers
             wb.WritePixels(new Int32Rect(0, 0, width, height), output, width * 4, 0);
             wb.Freeze();
             return wb;
+        }
+
+        private static double SmoothStep(double edge0, double edge1, double x)
+        {
+            double denom = edge1 - edge0;
+            if (Math.Abs(denom) < 1e-9) return x >= edge1 ? 1.0 : 0.0;
+            double t = Math.Clamp((x - edge0) / denom, 0.0, 1.0);
+            return t * t * (3.0 - 2.0 * t);
         }
 
         private static double RoundedRectSdf(double px, double py, double innerHalfW, double innerHalfH, double radius)

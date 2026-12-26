@@ -262,10 +262,17 @@ namespace Keyviz.Controls
             double drawW = Math.Max(8.0, (maxX - minX) + marginDip * 2);
             double drawH = Math.Max(8.0, (maxY - minY) + marginDip * 2);
 
-            double sx = _dpiX;
-            double sy = _dpiY;
-            int pxW = Math.Clamp((int)Math.Ceiling(drawW * sx), 8, 1600);
-            int pxH = Math.Clamp((int)Math.Ceiling(drawH * sy), 8, 400);
+            // Supersample SDF so curved rims are razor-sharp at 125%/150%/200% DPI and inside preview Viewbox (zero mosaic!)
+            var dpi = VisualTreeHelper.GetDpi(this);
+            double hostDpiX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+            double hostDpiY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+            double superFactor = _mergeAnimating ? 1.5 : 2.0;
+            double renderScaleX = Math.Clamp(Math.Max(hostDpiX, _dpiX) * superFactor, 1.5, 3.0);
+            double renderScaleY = Math.Clamp(Math.Max(hostDpiY, _dpiY) * superFactor, 1.5, 3.0);
+            int pxW = Math.Clamp((int)Math.Ceiling(drawW * renderScaleX), 8, 2000);
+            int pxH = Math.Clamp((int)Math.Ceiling(drawH * renderScaleY), 8, 560);
+            double bdScaleX = renderScaleX / Math.Max(0.1, _dpiX);
+            double bdScaleY = renderScaleY / Math.Max(0.1, _dpiY);
 
             double rainbowPhase = _animateRainbow
                 ? ((Environment.TickCount64 - _rainbowStartMs) / 2800.0) % 1.0
@@ -286,11 +293,11 @@ namespace Keyviz.Controls
                 foreach (var (ctrl, b) in rects)
                 {
                     keyRects.Add(new MetaballKeyRect(
-                        (b.Left - drawX) * sx,
-                        (b.Top - drawY) * sy,
-                        b.Width * sx,
-                        b.Height * sy,
-                        ctrl.SurfaceCornerRadius * sy,
+                        (b.Left - drawX) * renderScaleX,
+                        (b.Top - drawY) * renderScaleY,
+                        b.Width * renderScaleX,
+                        b.Height * renderScaleY,
+                        ctrl.SurfaceCornerRadius * renderScaleY,
                         ctrl.SurfacePrimaryColor,
                         ctrl.SurfaceBorderColor));
                 }
@@ -313,15 +320,15 @@ namespace Keyviz.Controls
                     Dispersion: cssProps?.Dispersion ?? kcCfg.LiquidDispersion,
                     BlurRadius: cssProps?.BackdropBlur ?? kcCfg.LiquidBlurRadius,
                     Saturation: cssProps?.BackdropSaturate ?? 1.18,
-                    BorderWidth: borderW * sx,
-                    SmoothK: smoothK * sx,
+                    BorderWidth: borderW * renderScaleX,
+                    SmoothK: smoothK * renderScaleX,
                     AccentColor: GlassBrushes.KeycapAccent(kcCfg),
                     Opacity: cssProps?.Opacity ?? 1.0);
 
-                int bdOffX = _backdropOriginX + (int)Math.Round(drawX * sx);
-                int bdOffY = _backdropOriginY + (int)Math.Round(drawY * sy);
+                int bdOffX = _backdropOriginX + (int)Math.Round(drawX * _dpiX);
+                int bdOffY = _backdropOriginY + (int)Math.Round(drawY * _dpiY);
                 _cachedBitmap = LiquidGlassRefractor.RenderMetaballGroup(
-                    _backdrop, bdOffX, bdOffY, pxW, pxH, keyRects, opts);
+                    _backdrop, bdOffX, bdOffY, pxW, pxH, keyRects, opts, bdScaleX, bdScaleY);
                 _cachedSignature = sig;
                 _cachedDrawRect = new Rect(drawX, drawY, drawW, drawH);
             }
