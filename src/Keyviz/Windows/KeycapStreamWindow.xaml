@@ -60,11 +60,18 @@
                 </Grid>
             </Border>
 
-            <StackPanel x:Name="KeycapStreamHost"
+            <Grid x:Name="StreamLayerGrid">
+                <!-- Zero-layout-impact Canvas for exiting groups so they fade/shrink IN PLACE without pushing active keys or jumping window height -->
+                <Canvas x:Name="ExitingLayer"
                         Margin="10"
-                        IsHitTestVisible="False"
-                        SnapsToDevicePixels="True"
-                        UseLayoutRounding="True"/>
+                        IsHitTestVisible="False"/>
+
+                <StackPanel x:Name="KeycapStreamHost"
+                            Margin="10"
+                            IsHitTestVisible="False"
+                            SnapsToDevicePixels="True"
+                            UseLayoutRounding="True"/>
+            </Grid>
         </StackPanel>
     </Border>
 </Window>

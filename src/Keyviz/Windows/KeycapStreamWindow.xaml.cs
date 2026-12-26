@@ -137,6 +137,7 @@ namespace Keyviz.Windows
             }
             _exitingVisuals.Clear();
             KeycapStreamHost.Children.Clear();
+            ExitingLayer.Children.Clear();
             _lastStyleSignature = string.Empty;
         }
 
@@ -283,9 +284,12 @@ namespace Keyviz.Windows
             double bleed = includeEditBarHeight ? 0 : LiveAnimBleedDip;
             EditBorder.Margin = new Thickness(bleed);
 
-            // Remove expired groups no longer in state list (with smooth exit animation when enabled)
+            // Remove expired groups no longer in state list.
+            // Move exiting groups into the zero-layout-impact ExitingLayer Canvas so they animate out
+            // in place WITHOUT inflating KeycapStreamHost's height, stacking vertically, or making active keys jump.
             string exitAnimKind = ResolveExitAnimation(cfg.Appearance);
             bool animateExit = !includeEditBarHeight && !string.Equals(exitAnimKind, "none", StringComparison.OrdinalIgnoreCase);
+            bool singleGroupMode = !cfg.General.ShowEventHistory;
             var liveIds = new HashSet<long>();
             for (int i = 0; i < groups.Count; i++)
             {
@@ -296,24 +300,63 @@ namespace Keyviz.Windows
                 if (_activeVisuals.TryGetValue(staleId, out var stale))
                 {
                     _activeVisuals.Remove(staleId);
-                    if (animateExit && _isShown)
+
+                    // Capture visual offset relative to ExitingLayer BEFORE removing from KeycapStreamHost
+                    Point relPos = new Point(0, 0);
+                    bool hadLayout = stale.RootBorder.ActualWidth >= 1 && stale.RootBorder.ActualHeight >= 1;
+                    if (hadLayout)
                     {
+                        try
+                        {
+                            relPos = stale.RootBorder.TranslatePoint(new Point(0, 0), ExitingLayer);
+                        }
+                        catch
+                        {
+                            hadLayout = false;
+                        }
+                    }
+
+                    KeycapStreamHost.Children.Remove(stale.RootBorder);
+
+                    if (animateExit && _isShown && hadLayout)
+                    {
+                        // In single-group mode, allow at most 1 exiting group so rapid typing never piles up ghosts
+                        if (singleGroupMode)
+                        {
+                            for (int ei = _exitingVisuals.Count - 1; ei >= 0; ei--)
+                            {
+                                var oldExit = _exitingVisuals[ei];
+                                _exitingVisuals.RemoveAt(ei);
+                                DisposeGroupVisualEntry(oldExit);
+                                ExitingLayer.Children.Remove(oldExit.RootBorder);
+                            }
+                        }
+
+                        // Stop internal animations on the exiting group's liquid bridge/keycaps to save CPU
+                        stale.LiquidBridge?.StopAnimation();
+
+                        stale.RootBorder.Margin = new Thickness(0);
+                        Canvas.SetLeft(stale.RootBorder, relPos.X);
+                        Canvas.SetTop(stale.RootBorder, relPos.Y);
+                        ExitingLayer.Children.Add(stale.RootBorder);
                         _exitingVisuals.Add(stale);
-                        int exitDur = Math.Clamp((int)Math.Round(cfg.Appearance.AnimationDurationMs * 0.85), 130, 480);
+
+                        int exitDur = singleGroupMode
+                            ? Math.Clamp((int)Math.Round(cfg.Appearance.AnimationDurationMs * 0.65), 110, 220)
+                            : Math.Clamp((int)Math.Round(cfg.Appearance.AnimationDurationMs * 0.85), 130, 480);
                         var captured = stale;
                         PlayExitAnimation(captured.RootBorder, exitAnimKind, exitDur, () =>
                         {
                             if (_exitingVisuals.Remove(captured))
                             {
                                 DisposeGroupVisualEntry(captured);
-                                KeycapStreamHost.Children.Remove(captured.RootBorder);
+                                ExitingLayer.Children.Remove(captured.RootBorder);
                             }
                         });
                     }
                     else
                     {
                         DisposeGroupVisualEntry(stale);
-                        KeycapStreamHost.Children.Remove(stale.RootBorder);
                     }
                 }
             }

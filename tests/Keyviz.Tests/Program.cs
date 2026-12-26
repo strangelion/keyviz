@@ -79,6 +79,7 @@ namespace Keyviz.Tests
             Run("Gamepad buttons render in KeycapStreamWindow including Liquid Glass optical tint (STA)", TestGamepadKeycapStreamRenderingAndLiquidTint);
             Run("Droplet effect fuses adjacent keycaps with LiquidBridgeLayer metaball bridges (STA)", TestInterKeycapLiquidBridge);
             Run("Special entry animations and choreographed exit animations complete cleanly (STA)", TestSpecialEntryAndExitAnimations);
+            Run("Replacing group keeps single-row height via ExitingLayer and narrow keys stay balanced (STA)", TestExitingLayerNoStackAndBalancedKeycap);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -2401,6 +2402,90 @@ namespace Keyviz.Tests
                     bool noneCompleted = false;
                     KeycapStreamWindow.PlayExitAnimation(noneEl, "none", 120, () => noneCompleted = true);
                     Assert(noneCompleted && noneEl.Opacity == 0.0, "Exit animation 'none' must hide and complete immediately");
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestExitingLayerNoStackAndBalancedKeycap()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    // 1) Verify narrow letter 'I' and 'K' with IconAlignment="center" stay balanced (Width >= Height)
+                    var cfg = new AppConfig();
+                    cfg.Keycap.FontSize = 30;
+                    cfg.Keycap.ShowIcon = true;
+                    cfg.Keycap.IconAlignment = "center";
+                    cfg.Appearance.KeycapEffect = "droplet,rainbow-rim";
+                    cfg.Appearance.Animation = "liquid-bud";
+                    cfg.Appearance.ExitAnimation = "liquid-bud";
+                    cfg.General.ShowEventHistory = false;
+
+                    foreach (var name in new[] { "KeyI", "KeyK", "Num1" })
+                    {
+                        var kc = new KeycapControl();
+                        kc.Bind(new KeyEventItem(name, Environment.TickCount64), cfg, isPressed: true, GamepadLayoutKind.Xbox);
+                        kc.Measure(new Size(400, 200));
+                        kc.Arrange(new Rect(0, 0, kc.DesiredSize.Width, kc.DesiredSize.Height));
+                        Assert(kc.DesiredSize.Width >= kc.DesiredSize.Height - 1.0,
+                            $"Keycap '{name}' must stay balanced (Width >= Height), got {kc.DesiredSize.Width:F1}x{kc.DesiredSize.Height:F1}");
+                    }
+
+                    // 2) Verify replacing an active group in single-group mode moves old group into ExitingLayer Canvas
+                    //    instead of stacking vertically inside KeycapStreamHost
+                    using var keeper = new OverlayTopmostKeeper();
+                    var win = new KeycapStreamWindow(keeper);
+                    try
+                    {
+                        var screen = DisplayService.GetPrimaryDisplay();
+                        long now = Environment.TickCount64;
+                        win.Show();
+                        var g1 = new KeyGroup
+                        {
+                            Id = 1,
+                            CreatedAtMs = now,
+                            Keys = new List<KeyEventItem> { new("KeyD", now), new("KeyG", now), new("KeyE", now) }
+                        };
+                        win.Render(new[] { g1 }, new[] { "KeyD", "KeyG", "KeyE" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        var host = (StackPanel)win.FindName("KeycapStreamHost");
+                        var exitingCanvas = (Canvas)win.FindName("ExitingLayer");
+                        Assert(host.Children.Count == 1 && exitingCanvas.Children.Count == 0,
+                            "Initial group must be only in KeycapStreamHost");
+
+                        var g2 = new KeyGroup
+                        {
+                            Id = 2,
+                            CreatedAtMs = now + 50,
+                            Keys = new List<KeyEventItem> { new("KeyX", now + 50) }
+                        };
+                        win.Render(new[] { g2 }, new[] { "KeyX" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        Assert(host.Children.Count == 1,
+                            $"Exiting group must NOT stack inside KeycapStreamHost, got {host.Children.Count} children");
+                        Assert(exitingCanvas.Children.Count == 1,
+                            $"Replaced group should animate out inside ExitingLayer Canvas, got {exitingCanvas.Children.Count}");
+
+                        // Third rapid replacement in single-group mode must replace old ghost (max 1)
+                        var g3 = new KeyGroup
+                        {
+                            Id = 3,
+                            CreatedAtMs = now + 80,
+                            Keys = new List<KeyEventItem> { new("KeyI", now + 80) }
+                        };
+                        win.Render(new[] { g3 }, new[] { "KeyI" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        Assert(host.Children.Count == 1 && exitingCanvas.Children.Count == 1,
+                            $"Rapid replacement in single-group mode must keep at most 1 exiting ghost (host={host.Children.Count}, exiting={exitingCanvas.Children.Count})");
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
                 }
                 catch (Exception ex) { error = ex; }
             });

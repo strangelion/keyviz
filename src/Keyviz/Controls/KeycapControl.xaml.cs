@@ -216,7 +216,6 @@ namespace Keyviz.Controls
             double padX = isGamepad && label.Length <= 2 ? fontSize * 0.45 : fontSize * 0.5;
             double padY = fontSize * 0.22;
             ContentGrid.Margin = new Thickness(padX, padY, padX, padY);
-            ContentGrid.MinWidth = fontSize * 1.45;
             double faceHeight = fontSize * 1.35;
             if (hasLabel && kc.ShowIcon && iconAlign == "center" &&
                 !string.Equals(kc.Variant, "icon", StringComparison.OrdinalIgnoreCase))
@@ -227,6 +226,7 @@ namespace Keyviz.Controls
                 faceHeight = Math.Max(faceHeight, iconHeight + Math.Ceiling(LabelText.DesiredSize.Height) + 2);
             }
             ContentGrid.MinHeight = faceHeight;
+            ContentGrid.MinWidth = fontSize * 1.45;
 
             Brush faceBrush;
             if (kc.UseGradient)
@@ -404,6 +404,17 @@ namespace Keyviz.Controls
                     OuterShell.BorderThickness = new Thickness(1.6);
                 InnerFace.BorderBrush = Brushes.Transparent;
             }
+
+            // Ensure narrow single keys (like I, K, L, 1) stay at least circular/square (OuterShell Width >= Height)
+            // accounting for shell bevel padding/border so they never look like tall vertical eggs.
+            double shellExtraH = OuterShell.Padding.Top + OuterShell.Padding.Bottom +
+                                 OuterShell.BorderThickness.Top + OuterShell.BorderThickness.Bottom +
+                                 InnerFace.BorderThickness.Top + InnerFace.BorderThickness.Bottom;
+            double shellExtraW = OuterShell.Padding.Left + OuterShell.Padding.Right +
+                                 OuterShell.BorderThickness.Left + OuterShell.BorderThickness.Right +
+                                 InnerFace.BorderThickness.Left + InnerFace.BorderThickness.Right;
+            double totalShellHeight = faceHeight + padY * 2 + shellExtraH;
+            ContentGrid.MinWidth = Math.Max(fontSize * 1.45, totalShellHeight - padX * 2 - shellExtraW);
 
             GlassGrainLayer.CornerRadius = InnerFace.CornerRadius;
             GlassSheen.CornerRadius = InnerFace.CornerRadius;
