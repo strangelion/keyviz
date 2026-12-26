@@ -17,7 +17,7 @@ namespace Keyviz.Controls
         private readonly Dictionary<FrameworkElement, Outline> _outlines = new();
         private string _effects = "none";
         private Color _accent;
-        private bool _orbit, _aurora, _stars, _ripple, _rainbow, _ticking;
+        private bool _orbit, _aurora, _stars, _ripple, _rainbow, _prismGlow, _neonScan, _ticking;
         private int _duration = 660;
         private long _lastRenderMs;
         private Pen? _rim;
@@ -54,6 +54,8 @@ namespace Keyviz.Controls
             _orbit = ids.Contains("orbit");
             _aurora = ids.Contains("aurora");
             _stars = ids.Contains("stars");
+            _prismGlow = ids.Contains("prism-glow");
+            _neonScan = ids.Contains("neon-scan");
             _ripple = !stream && ids.Contains("ripple");
             _rainbow = !stream && ids.Contains("rainbow-rim");
             _light = new SolidColorBrush(accent);
@@ -103,7 +105,7 @@ namespace Keyviz.Controls
 
         private void Start(FrameworkElement target)
         {
-            if (!_orbit && !_aurora && !_stars && !_ripple) return;
+            if (!_orbit && !_aurora && !_stars && !_ripple && !_prismGlow && !_neonScan) return;
             _bursts[target] = Environment.TickCount64;
             if (_ticking) return;
             CompositionTarget.Rendering += OnFrame;
@@ -332,6 +334,47 @@ namespace Keyviz.Controls
                     dc.DrawEllipse(color, null, p, size * .26, size * 1.24);
                 }
                 dc.Pop();
+            }
+            if (_prismGlow)
+            {
+                double spread = (1.0 - Math.Pow(1.0 - t, 2.5)) * (compact ? 2.4 : 6.0);
+                double fade = Math.Sin(Math.PI * Math.Pow(t, 0.72));
+                if (fade > 0.02)
+                {
+                    var cyanPen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(195 * fade), 0x22, 0xD3, 0xEE)), 1.6);
+                    var magentaPen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(185 * fade), 0xEC, 0x48, 0x99)), 1.6);
+                    var goldPen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(165 * fade), 0xFB, 0xBF, 0x24)), 1.3);
+
+                    dc.PushTransform(new TranslateTransform(-spread * 0.65, -spread * 0.45));
+                    dc.DrawGeometry(null, cyanPen, outline.Shape);
+                    dc.Pop();
+
+                    dc.PushTransform(new TranslateTransform(spread * 0.65, spread * 0.45));
+                    dc.DrawGeometry(null, magentaPen, outline.Shape);
+                    dc.Pop();
+
+                    dc.PushTransform(new TranslateTransform(0, -spread * 0.35));
+                    dc.DrawGeometry(null, goldPen, outline.Shape);
+                    dc.Pop();
+                }
+            }
+            if (_neonScan)
+            {
+                double fade = t < 0.15 ? t / 0.15 : (1.0 - t) / 0.85;
+                if (fade > 0.02)
+                {
+                    dc.PushClip(outline.Shape);
+                    double scanY = bounds.Top - 4 + (bounds.Height + 8) * ease;
+                    var trailRect = new Rect(bounds.Left, scanY - 10, bounds.Width, 12);
+                    var trailBrush = new LinearGradientBrush(
+                        KeycapLighting.Alpha(_accent, 0),
+                        KeycapLighting.Alpha(KeycapLighting.Toward(_accent, Colors.Cyan, 0.5), (byte)(155 * fade)),
+                        new Point(0, 0), new Point(0, 1));
+                    dc.DrawRectangle(trailBrush, null, trailRect);
+                    var beamPen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(240 * fade), 0xE0, 0xFC, 0xFF)), 1.8);
+                    dc.DrawLine(beamPen, new Point(bounds.Left, scanY), new Point(bounds.Right, scanY));
+                    dc.Pop();
+                }
             }
         }
     }

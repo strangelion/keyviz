@@ -36,16 +36,29 @@
 
         <local:KeycapSparkBurst x:Name="SparkRays" IsHitTestVisible="False"/>
 
+        <!-- Lightweight vector CSS box-shadow halo (zero CPU DropShadowEffect) -->
+        <Border x:Name="CssShadowHalo"
+                IsHitTestVisible="False"
+                Visibility="Collapsed"/>
+
         <!-- Outer sculpted shell -->
         <Border x:Name="OuterShell" CornerRadius="10" Margin="0" RenderTransformOrigin="0.5,0.5">
             <Border.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="PulseScale" ScaleX="1" ScaleY="1"/>
+                    <SkewTransform x:Name="JellySkew" AngleX="0" AngleY="0"/>
                     <TranslateTransform x:Name="PressOffset" X="0" Y="0"/>
+                    <TransformGroup x:Name="CssTransformHost"/>
                 </TransformGroup>
             </Border.RenderTransform>
             <Border x:Name="InnerFace" CornerRadius="8">
                 <Grid>
+                    <!-- Real optical Liquid Glass refracted desktop backdrop (Border+ImageBrush has 0 DesiredSize, never distorts keycap layout at high DPI) -->
+                    <Border x:Name="LiquidBackdropLayer"
+                            RenderOptions.BitmapScalingMode="HighQuality"
+                            IsHitTestVisible="False"
+                            Visibility="Collapsed"/>
+
                     <!-- Subtle frosted micro-grain texture (glass style) -->
                     <Border x:Name="GlassGrainLayer"
                             CornerRadius="8"
@@ -122,6 +135,7 @@
         </Border>
 
         <!-- Press count badge -->
+        <local:DropletTensionLayer x:Name="DropletLayer" IsHitTestVisible="False"/>
         <local:PressLightLayer x:Name="PressLights" IsHitTestVisible="False"/>
         <Border x:Name="CountBadge"
                 Background="#EF4444"

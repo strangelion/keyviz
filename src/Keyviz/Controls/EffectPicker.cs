@@ -15,6 +15,12 @@ namespace Keyviz.Controls
             ("aurora", "极光晕染", false),
             ("stars", "星芒散落", false),
             ("ripple", "渐隐波纹", false),
+            ("prism-glow", "棱镜色散光晕", false),
+            ("neon-scan", "赛博激光扫描", false),
+            ("droplet", "水滴表面张力", true),
+            ("jelly", "果冻 Q 弹", true),
+            ("liquid-splash", "液态飞溅涟漪", true),
+            ("glitch", "故障切片", true),
             ("double-ripple", "棱镜双波纹", true),
             ("shimmer", "折光扫掠", true),
             ("pulse", "弹性回弹", true),
@@ -72,10 +78,15 @@ namespace Keyviz.Controls
             foreach (var id in (value ?? "").ToLowerInvariant().Split(',', StringSplitOptions.TrimEntries))
             {
                 if (!Options.Any(o => o.Id == id)) continue;
-                // Impact owns both the expanding wave and the spring transform.
-                if (id == "impact") enabled.ExceptWith(new[] { "ripple", "double-ripple", "pulse" });
-                if (id is "ripple" or "double-ripple" or "pulse") enabled.Remove("impact");
-                if (id is "ripple" or "double-ripple") enabled.Remove(id == "ripple" ? "double-ripple" : "ripple");
+                // Impact owns both the expanding wave and the spring transform; jelly and pulse share PulseScale.
+                if (id == "impact") enabled.ExceptWith(new[] { "ripple", "double-ripple", "pulse", "jelly" });
+                if (id == "jelly") enabled.ExceptWith(new[] { "pulse", "impact" });
+                if (id == "pulse") enabled.ExceptWith(new[] { "jelly", "impact" });
+                if (id is "ripple" or "double-ripple")
+                {
+                    enabled.Remove("impact");
+                    enabled.Remove(id == "ripple" ? "double-ripple" : "ripple");
+                }
                 enabled.Add(id);
             }
             return enabled.Count == 0 ? "none" : string.Join(",", Options.Where(o => enabled.Contains(o.Id)).Select(o => o.Id));

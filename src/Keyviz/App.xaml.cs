@@ -470,10 +470,22 @@ namespace Keyviz
                 }
             }
 
+            var gpLayoutResolved = KeyMaps.ResolveGamepadLayout(cfg.Gamepad.Layout, _latestGamepad.DetectedLayout);
             var kcGroups = _stateManager.Groups.Select(g => new ObsKeycapGroup(
                 g.Id,
                 g.Keys.Select(k =>
                 {
+                    if (k.IsGamepad && k.GamepadButton.HasValue)
+                    {
+                        var gpVis = KeyMaps.GetGamepadButtonVisual(k.GamepadButton.Value, gpLayoutResolved);
+                        return new ObsKeycapItem(
+                            gpVis.ShortLabel,
+                            gpVis.Label,
+                            cfg.Keycap.ShowPressCount ? k.PressedCount : 1,
+                            false,
+                            !g.ArchivedAtMs.HasValue && !k.IsReleased && _stateManager.PressedKeys.Contains(k.Name),
+                            null);
+                    }
                     var info = KeyMaps.GetDisplayInfo(k.Name);
                     string? svg = cfg.Keycap.ShowIcon ? Keyviz.Controls.KeycapIcons.TryGetSvgMarkup(k.Name) : null;
                     return new ObsKeycapItem(

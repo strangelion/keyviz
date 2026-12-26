@@ -40,6 +40,9 @@ namespace Keyviz.Windows
         private string _lastRenderSignature = string.Empty;
         private int _fadeOutGen;
         private bool _isFadingOut;
+        private BackdropSnapshot? _cachedBackdrop;
+        private int _lastWindowScreenX;
+        private int _lastWindowScreenY;
 
         public int ActiveGroupVisualCount => _activeVisuals.Count;
         public UIElement? GetGroupVisualRoot(long groupId) =>
@@ -54,7 +57,12 @@ namespace Keyviz.Windows
             InitializeComponent();
             _topmostKeeper = topmostKeeper;
             SourceInitialized += OnSourceInitialized;
-            Closed += (_, _) => _topmostKeeper.RemoveWindow(_hwnd);
+            Closed += (_, _) =>
+            {
+                ClearActiveVisuals();
+                _cachedBackdrop = null;
+                _topmostKeeper.RemoveWindow(_hwnd);
+            };
             PreviewKeyDown += (_, e) =>
             {
                 if (_editMode && e.Key == Key.Escape)
@@ -108,6 +116,10 @@ namespace Keyviz.Windows
             {
                 GlassBrushes.StopRainbowRimAnimation(entry.RainbowRim);
                 GlassBrushes.StopRainbowRimAnimation(entry.RootBorder.BorderBrush);
+                foreach (var (_, _, ctrl) in entry.Keys)
+                {
+                    ctrl.StopAllEffects();
+                }
             }
             _activeVisuals.Clear();
             KeycapStreamHost.Children.Clear();
@@ -239,8 +251,7 @@ namespace Keyviz.Windows
 
             if (!string.Equals(styleSig, _lastStyleSignature, StringComparison.Ordinal))
             {
-                _activeVisuals.Clear();
-                KeycapStreamHost.Children.Clear();
+                ClearActiveVisuals();
                 _lastStyleSignature = styleSig;
             }
 
@@ -248,7 +259,9 @@ namespace Keyviz.Windows
             string animKind = cfg.Appearance.Animation?.ToLowerInvariant() ?? "fade";
             string effectKind = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             bool animateEnabled = !includeEditBarHeight && animKind != "none";
-            bool playKeyEffect = !includeEditBarHeight && effectKind is not ("none" or "rainbow-rim");
+            bool hasCssAnim = cfg.Keycap.CustomCssEnabled && !string.IsNullOrWhiteSpace(cfg.Keycap.CustomCss) &&
+                              !string.IsNullOrWhiteSpace(KeycapCssEngine.GetCached(cfg.Keycap.CustomCss).Keycap.AnimationEffect);
+            bool playKeyEffect = !includeEditBarHeight && (effectKind is not ("none" or "rainbow-rim") || hasCssAnim);
             var accentColor = GlassBrushes.KeycapAccent(cfg.Keycap);
 
             var (hAlign, vAlign) = UiHelpers.ParseAlignment(cfg.Appearance.Alignment);
@@ -269,6 +282,7 @@ namespace Keyviz.Windows
                 {
                     GlassBrushes.StopRainbowRimAnimation(stale.RainbowRim);
                     GlassBrushes.StopRainbowRimAnimation(stale.RootBorder.BorderBrush);
+                    foreach (var (_, _, ctrl) in stale.Keys) ctrl.StopAllEffects();
                     KeycapStreamHost.Children.Remove(stale.RootBorder);
                     _activeVisuals.Remove(staleId);
                 }
@@ -296,6 +310,7 @@ namespace Keyviz.Windows
                     while (existing.Keys.Count > group.Keys.Count)
                     {
                         int lastIdx = existing.Keys.Count - 1;
+                        existing.Keys[lastIdx].Control.StopAllEffects();
                         existing.Panel.Children.Remove(existing.Keys[lastIdx].Control);
                         existing.Keys.RemoveAt(lastIdx);
                     }
@@ -385,6 +400,7 @@ namespace Keyviz.Windows
                         cfg.Keycap,
                         accentColor,
                         new Thickness(10, 7, 10, 7));
+                    ApplyCustomCssToGroup(groupBorder, cfg);
                     groupBorder.Margin = groupMargin;
                     groupBorder.HorizontalAlignment = hAlign;
 
@@ -493,7 +509,9 @@ namespace Keyviz.Windows
                     // Clamp the keycaps, then position the transparent space around them.
                     x = Math.Clamp(x, area.Left - bleedPx, Math.Max(area.Left - bleedPx, area.Right - contentW + bleedPx));
                     y = Math.Clamp(y, area.Top - bleedPy, Math.Max(area.Top - bleedPy, area.Bottom - winH + bleedPy));
-                    Win32Native.SetWindowPos(_hwnd, Win32Native.HWND_TOPMOST, x - reserveOffset, y, winW, winH,
+                    _lastWindowScreenX = x - reserveOffset;
+                    _lastWindowScreenY = y;
+                    Win32Native.SetWindowPos(_hwnd, Win32Native.HWND_TOPMOST, _lastWindowScreenX, _lastWindowScreenY, winW, winH,
                         Win32Native.SWP_NOACTIVATE | Win32Native.SWP_NOOWNERZORDER);
                 }
                 else
@@ -505,6 +523,28 @@ namespace Keyviz.Windows
 
                 // Arrange after the native client area has been resized, before starting any animation.
                 UpdateLayout();
+
+                // Real optical Liquid Glass backdrop capture:
+                // Capture BEFORE ShowWindow so the desktop behind the overlay is 100% clean (zero self-capture, zero Sunshine break).
+                bool wantsBackdrop = !includeEditBarHeight && WantsRealBackdrop(cfg);
+                if (wantsBackdrop)
+                {
+                    bool needFresh = _cachedBackdrop == null ||
+                                     (!_isShown && (Environment.TickCount64 - _cachedBackdrop.CapturedAtMs > 120 ||
+                                                    _cachedBackdrop.ScreenLeft != _lastWindowScreenX ||
+                                                    _cachedBackdrop.ScreenTop != _lastWindowScreenY ||
+                                                    _cachedBackdrop.Width < winW ||
+                                                    _cachedBackdrop.Height < winH));
+                    if (needFresh && !_isShown)
+                    {
+                        _cachedBackdrop = LiquidGlassRefractor.CaptureDesktopRegion(_lastWindowScreenX, _lastWindowScreenY, winW, winH);
+                    }
+                    ApplyBackdropToActiveKeycaps(cfg, sx, sy);
+                }
+                else
+                {
+                    _cachedBackdrop = null;
+                }
 
                 if (!_isShown)
                 {
@@ -586,6 +626,12 @@ namespace Keyviz.Windows
               .Append(cfg.Keycap.ShowIcon).Append('|').Append(cfg.Keycap.ShowSymbol).Append('|')
               .Append(cfg.Keycap.ShowPressCount).Append('|').Append(cfg.Keycap.TransparentFill).Append('|')
               .Append(cfg.Keycap.TransparentMaterial).Append('|')
+              .Append(cfg.Keycap.LiquidRealBackdrop).Append('|')
+              .Append(cfg.Keycap.LiquidRefraction).Append('|')
+              .Append(cfg.Keycap.LiquidDispersion).Append('|')
+              .Append(cfg.Keycap.LiquidBlurRadius).Append('|')
+              .Append(cfg.Keycap.CustomCssEnabled).Append('|')
+              .Append(cfg.Keycap.CustomCssEnabled ? cfg.Keycap.CustomCss : string.Empty).Append('|')
               .Append(cfg.Keycap.ModifierSecondaryColor).Append('|').Append(cfg.Keycap.ModifierTextColor).Append('|').Append(cfg.Keycap.ModifierBorderColor).Append('|')
               .Append(cfg.Gamepad.Layout).Append('|').Append(cfg.Gamepad.UseFaceButtonColors).Append('|').Append(cfg.Gamepad.AccentColor).Append('|')
               .Append(cfg.Keycap.Caps).Append('|').Append(cfg.Keycap.Variant).Append('|')
@@ -618,6 +664,7 @@ namespace Keyviz.Windows
         {
             CancelFadeOut();
             ClearActiveVisuals();
+            _cachedBackdrop = null;
             _lastRenderSignature = string.Empty;
             if (_hwnd == IntPtr.Zero) return;
             bool wasShown = _isShown;
@@ -626,6 +673,60 @@ namespace Keyviz.Windows
             if (wasShown)
             {
                 _topmostKeeper.NotifyVisibilityChanged();
+            }
+        }
+
+        private static bool WantsRealBackdrop(AppConfig cfg)
+        {
+            if (cfg.Keycap.HasLiquidGlass && cfg.Keycap.LiquidRealBackdrop) return true;
+            if (cfg.Keycap.CustomCssEnabled && !string.IsNullOrWhiteSpace(cfg.Keycap.CustomCss))
+            {
+                var k = KeycapCssEngine.GetCached(cfg.Keycap.CustomCss).Keycap;
+                return k.BackdropBlur.HasValue || k.Refraction.HasValue;
+            }
+            return false;
+        }
+
+        private void ApplyBackdropToActiveKeycaps(AppConfig cfg, double dpiX, double dpiY)
+        {
+            if (_cachedBackdrop == null || !double.IsFinite(dpiX) || dpiX <= 0 || !double.IsFinite(dpiY) || dpiY <= 0) return;
+            foreach (var entry in _activeVisuals.Values)
+            {
+                foreach (var (_, _, ctrl) in entry.Keys)
+                {
+                    if (ctrl.Visibility != Visibility.Visible || ctrl.ActualWidth < 4 || ctrl.ActualHeight < 4) continue;
+                    try
+                    {
+                        var pos = ctrl.TranslatePoint(new Point(0, 0), this);
+                        int ox = (int)Math.Round(pos.X * dpiX) + (_lastWindowScreenX - _cachedBackdrop.ScreenLeft);
+                        int oy = (int)Math.Round(pos.Y * dpiY) + (_lastWindowScreenY - _cachedBackdrop.ScreenTop);
+                        int pw = Math.Max(4, (int)Math.Round(ctrl.ActualWidth * dpiX));
+                        int ph = Math.Max(4, (int)Math.Round(ctrl.ActualHeight * dpiY));
+                        ctrl.ApplyLiquidBackdrop(_cachedBackdrop, ox, oy, pw, ph, cfg);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        internal static void ApplyCustomCssToGroup(Border groupRoot, AppConfig cfg)
+        {
+            if (!cfg.Keycap.CustomCssEnabled || string.IsNullOrWhiteSpace(cfg.Keycap.CustomCss)) return;
+            var gp = KeycapCssEngine.GetCached(cfg.Keycap.CustomCss).Group;
+            if (groupRoot.Child is not Grid layers || layers.Children.Count < 1 || layers.Children[0] is not Border backdrop) return;
+
+            if (gp.Background != null)
+            {
+                backdrop.Background = gp.Background;
+                backdrop.Child = null;
+            }
+            if (gp.BorderBrush != null) backdrop.BorderBrush = gp.BorderBrush;
+            if (gp.BorderWidth.HasValue) backdrop.BorderThickness = new Thickness(gp.BorderWidth.Value);
+            if (gp.BorderRadius.HasValue) backdrop.CornerRadius = gp.BorderRadius.Value;
+            if (gp.Opacity.HasValue) backdrop.Opacity = gp.Opacity.Value;
+            if (gp.Padding.HasValue && layers.Children.Count >= 2 && layers.Children[1] is Border contentWrap)
+            {
+                contentWrap.Padding = gp.Padding.Value;
             }
         }
 

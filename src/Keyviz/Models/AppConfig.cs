@@ -79,6 +79,12 @@ namespace Keyviz.Models
         public bool ShowPressCount { get; set; } = true;
         public bool TransparentFill { get; set; }
         public string TransparentMaterial { get; set; } = "clear";
+        public bool LiquidRealBackdrop { get; set; } = true;
+        public double LiquidRefraction { get; set; } = 1.0;
+        public double LiquidDispersion { get; set; } = 0.45;
+        public int LiquidBlurRadius { get; set; } = 4;
+        public bool CustomCssEnabled { get; set; } = false;
+        public string CustomCss { get; set; } = string.Empty;
 
         internal bool HasLiquidGlass =>
             TransparentFill && string.Equals(TransparentMaterial, "liquid-glass", StringComparison.OrdinalIgnoreCase);

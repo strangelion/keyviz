@@ -69,6 +69,8 @@ namespace Keyviz.Windows
         private bool _loading = true;
         private bool _mascotSimulating;
         private Brush? _previewRainbowRim;
+        private BackdropSnapshot? _previewBackdrop;
+        private Action<Color, string>? _activeColorWheelCallback;
         private string? _recordingTarget; // "toggle" | "edit" | null
         private readonly List<string> _recordedKeys = new List<string>();
 
@@ -110,7 +112,13 @@ namespace Keyviz.Windows
             };
 
             PreviewKeyDown += OnShortcutRecorderKeyDown;
-            Closed += (_, _) => StopKeycapPreviewAnimations();
+            Closed += (_, _) =>
+            {
+                StopKeycapPreviewAnimations();
+                _previewBackdrop = null;
+                _activeColorWheelCallback = null;
+                ColorWheelPopup.IsOpen = false;
+            };
 
             string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? "Keyviz.exe";
             SunshineHudOnBox.Text = $"cmd /c start \"\" \"{exePath}\" --hud-on";
@@ -158,6 +166,9 @@ namespace Keyviz.Windows
             };
             GkEffects.Changed += (_, _) => _configService.Update(c => c.GameKeys.Effects = GkEffects.Value);
             GpEffects.Changed += (_, _) => _configService.Update(c => c.Gamepad.Effects = GpEffects.Value);
+
+            WireColorWheelPickers();
+            PopulateCssPresets();
             CustomFilterPicker.SelectionChanged += keys =>
             {
                 if (_loading) return;
@@ -315,6 +326,7 @@ namespace Keyviz.Windows
             HideDesktopInGameCheck.IsChecked = cfg.General.HideDesktopOverlaysInGame;
             GameWhitelistBox.Text = cfg.General.GameProcessWhitelist;
             ShowKeycapStreamCheck.IsChecked = cfg.General.ShowKeycapStream;
+            KcShowGamepadCheck.IsChecked = cfg.Gamepad.ShowInKeycapStream;
             AutoSwitchCheck.IsChecked = cfg.General.AutoSwitchInputMode;
             SoftwareRenderCheck.IsChecked = cfg.General.SoftwareRendering;
 
@@ -339,6 +351,16 @@ namespace Keyviz.Windows
             SelectComboTag(KcStyleCombo, cfg.Appearance.KeycapStyle);
             KcTransparentFillCheck.IsChecked = cfg.Keycap.TransparentFill;
             SelectComboTag(KcTransparentMaterialCombo, cfg.Keycap.TransparentMaterial);
+            KcLiquidRealBackdropCheck.IsChecked = cfg.Keycap.LiquidRealBackdrop;
+            KcLiquidRefractionSlider.Value = Math.Clamp(cfg.Keycap.LiquidRefraction, 0.0, 2.0);
+            KcLiquidRefractionVal.Text = $"{cfg.Keycap.LiquidRefraction:F2}";
+            KcLiquidDispersionSlider.Value = Math.Clamp(cfg.Keycap.LiquidDispersion, 0.0, 1.0);
+            KcLiquidDispersionVal.Text = $"{Math.Round(cfg.Keycap.LiquidDispersion * 100)}%";
+            KcLiquidBlurSlider.Value = Math.Clamp(cfg.Keycap.LiquidBlurRadius, 0, 14);
+            KcLiquidBlurVal.Text = $"{cfg.Keycap.LiquidBlurRadius}px";
+            KcCustomCssEnabledCheck.IsChecked = cfg.Keycap.CustomCssEnabled;
+            KcCustomCssBox.Text = cfg.Keycap.CustomCss ?? string.Empty;
+            UpdateCustomCssStatus(cfg.Keycap.CustomCssEnabled, cfg.Keycap.CustomCss);
             KcTextAlignGrid.SelectedAlignment = cfg.Keycap.TextAlignment;
             KcFontSizeSlider.Value = cfg.Keycap.FontSize;
             KcFontSizeVal.Text = $"{cfg.Keycap.FontSize}px";
@@ -551,6 +573,21 @@ namespace Keyviz.Windows
         {
             GlassBrushes.StopRainbowRimAnimation(_previewRainbowRim);
             _previewRainbowRim = null;
+            if (KeycapPreviewHost != null)
+            {
+                StopPreviewControlsRecursive(KeycapPreviewHost);
+            }
+        }
+
+        private static void StopPreviewControlsRecursive(DependencyObject parent)
+        {
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if (child is KeycapControl kc) kc.StopAllEffects();
+                else StopPreviewControlsRecursive(child);
+            }
         }
 
         private void RenderKeycapPreview(bool animate = false)
@@ -596,10 +633,39 @@ namespace Keyviz.Windows
 
             var group = GlassBrushes.BuildGroupContainer(
                 keys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7));
+            KeycapStreamWindow.ApplyCustomCssToGroup(group, cfg);
             KeycapPreviewHost.Children.Add(group);
 
-            if (!animate) return;
             KeycapPreviewHost.UpdateLayout();
+
+            bool anyOptical = controls.Any(c => c.NeedsOpticalBackdrop(cfg));
+            if (anyOptical)
+            {
+                int stageW = Math.Max(320, (int)Math.Ceiling(KeycapPreviewStage.ActualWidth > 20 ? KeycapPreviewStage.ActualWidth : 440));
+                int stageH = Math.Max(100, (int)Math.Ceiling(KeycapPreviewStage.ActualHeight > 20 ? KeycapPreviewStage.ActualHeight : 112));
+                if (_previewBackdrop == null || _previewBackdrop.Width != stageW || _previewBackdrop.Height != stageH)
+                {
+                    _previewBackdrop = LiquidGlassRefractor.RenderPreviewBackdrop(stageW, stageH);
+                }
+
+                // Place each preview keycap's sample window horizontally across the colorful backdrop stage
+                int totalW = controls.Sum(c => Math.Max(40, (int)Math.Ceiling(c.ActualWidth > 4 ? c.ActualWidth : c.DesiredSize.Width))) + (controls.Count - 1) * 6;
+                int cursorX = Math.Max(8, (stageW - totalW) / 2);
+                foreach (var keycap in controls)
+                {
+                    int kw = Math.Max(40, (int)Math.Ceiling(keycap.ActualWidth > 4 ? keycap.ActualWidth : keycap.DesiredSize.Width));
+                    int kh = Math.Max(34, (int)Math.Ceiling(keycap.ActualHeight > 4 ? keycap.ActualHeight : keycap.DesiredSize.Height));
+                    int oy = Math.Max(8, (stageH - kh) / 2);
+                    keycap.ApplyLiquidBackdrop(_previewBackdrop, cursorX, oy, kw, kh, cfg);
+                    cursorX += kw + 6;
+                }
+            }
+            else
+            {
+                _previewBackdrop = null;
+            }
+
+            if (!animate) return;
 
             if (animation == "wave")
             {
@@ -727,7 +793,7 @@ namespace Keyviz.Windows
         private void KeycapTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_loading || !ReferenceEquals(e.Source, sender)) return;
-            bool showPreview = KeycapStyleTab.IsSelected || KeycapEffectsTab.IsSelected;
+            bool showPreview = KeycapStyleTab.IsSelected || KeycapEffectsTab.IsSelected || KeycapCssTab.IsSelected;
             KeycapPreviewCard.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
             if (showPreview)
             {
@@ -952,7 +1018,16 @@ namespace Keyviz.Windows
         private void KeycapDisplay_Changed(object sender, RoutedEventArgs e)
         {
             if (_loading) return;
-            _configService.Update(c => c.General.ShowKeycapStream = ShowKeycapStreamCheck.IsChecked == true);
+            bool showStream = ShowKeycapStreamCheck.IsChecked == true;
+            bool showGpInStream = KcShowGamepadCheck.IsChecked == true;
+            _loading = true;
+            GpShowInStreamCheck.IsChecked = showGpInStream;
+            _loading = false;
+            _configService.Update(c =>
+            {
+                c.General.ShowKeycapStream = showStream;
+                c.Gamepad.ShowInKeycapStream = showGpInStream;
+            });
         }
 
         private void KeycapFilter_Changed(object sender, RoutedEventArgs e)
@@ -1160,6 +1235,7 @@ namespace Keyviz.Windows
                 c.Keycap.UseGradient = KcGradientCheck.IsChecked == true;
                 c.Keycap.TransparentFill = KcTransparentFillCheck.IsChecked == true;
                 c.Keycap.TransparentMaterial = GetComboTag(KcTransparentMaterialCombo, "clear");
+                c.Keycap.LiquidRealBackdrop = KcLiquidRealBackdropCheck.IsChecked == true;
                 c.Keycap.BorderEnabled = KcBorderEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundEnabled = KcBgEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundStyle = GetComboTag(KcBgStyleCombo, "solid");
@@ -1169,11 +1245,216 @@ namespace Keyviz.Windows
             RenderKeycapPreview();
         }
 
+        private void KeycapLiquid_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading || _configService == null || KcLiquidRefractionVal == null || KcLiquidDispersionVal == null || KcLiquidBlurVal == null) return;
+            double refr = Math.Round(KcLiquidRefractionSlider.Value, 2);
+            double disp = Math.Round(KcLiquidDispersionSlider.Value, 2);
+            int blur = (int)Math.Round(KcLiquidBlurSlider.Value);
+            KcLiquidRefractionVal.Text = $"{refr:F2}";
+            KcLiquidDispersionVal.Text = $"{Math.Round(disp * 100)}%";
+            KcLiquidBlurVal.Text = $"{blur}px";
+            _configService.Update(c =>
+            {
+                c.Keycap.LiquidRefraction = refr;
+                c.Keycap.LiquidDispersion = disp;
+                c.Keycap.LiquidBlurRadius = blur;
+            });
+            RenderKeycapPreview();
+        }
+
         private void UpdateKeycapFillControls(bool transparent)
         {
             KcTransparentMaterialCombo.IsEnabled = transparent;
+            bool showLiquidOpts = transparent && string.Equals(GetComboTag(KcTransparentMaterialCombo, "clear"), "liquid-glass", StringComparison.OrdinalIgnoreCase);
+            KcLiquidGlassPanel.Visibility = showLiquidOpts ? Visibility.Visible : Visibility.Collapsed;
             KcFaceFillPanel.IsEnabled = !transparent;
             KcBackdropCard.IsEnabled = !transparent;
+        }
+
+        // Custom CSS handlers
+        private void PopulateCssPresets()
+        {
+            KcCssPresetPanel.Children.Clear();
+            foreach (var preset in KeycapCssEngine.Presets)
+            {
+                var btn = new Button
+                {
+                    Content = preset.Name,
+                    Style = (Style)FindResource("SecondaryBtn"),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    Padding = new Thickness(10, 5, 10, 5)
+                };
+                var captured = preset;
+                btn.Click += (_, _) =>
+                {
+                    KcCustomCssEnabledCheck.IsChecked = true;
+                    KcCustomCssBox.Text = captured.Css;
+                    ApplyCustomCss(enabled: true, css: captured.Css, animate: true);
+                };
+                KcCssPresetPanel.Children.Add(btn);
+            }
+        }
+
+        private void CustomCss_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            bool enabled = KcCustomCssEnabledCheck.IsChecked == true;
+            if (enabled && string.IsNullOrWhiteSpace(KcCustomCssBox.Text))
+            {
+                KcCustomCssBox.Text = KeycapCssEngine.Presets[0].Css;
+            }
+            ApplyCustomCss(enabled, KcCustomCssBox.Text, animate: enabled);
+        }
+
+        private void CustomCssApply_Click(object sender, RoutedEventArgs e)
+        {
+            KcCustomCssEnabledCheck.IsChecked = true;
+            ApplyCustomCss(enabled: true, css: KcCustomCssBox.Text, animate: true);
+        }
+
+        private void CustomCssClear_Click(object sender, RoutedEventArgs e)
+        {
+            KcCustomCssBox.Text = string.Empty;
+            KcCustomCssEnabledCheck.IsChecked = false;
+            ApplyCustomCss(enabled: false, css: string.Empty, animate: false);
+        }
+
+        private void ApplyCustomCss(bool enabled, string css, bool animate)
+        {
+            _configService.Update(c =>
+            {
+                c.Keycap.CustomCssEnabled = enabled;
+                c.Keycap.CustomCss = css;
+            });
+            UpdateCustomCssStatus(enabled, css);
+            RenderKeycapPreview(animate: animate);
+        }
+
+        private void UpdateCustomCssStatus(bool enabled, string? css)
+        {
+            if (KcCssStatusText == null) return;
+            if (!enabled)
+            {
+                KcCssStatusText.Text = "未启用自定义 CSS（开启后生效）";
+                KcCssStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+                return;
+            }
+            var sheet = KeycapCssEngine.Parse(css);
+            if (sheet.Warnings.Count > 0)
+            {
+                KcCssStatusText.Text = $"⚠ 已解析 {sheet.RuleCount} 条规则 · {string.Join("；", sheet.Warnings.Take(2))}";
+                KcCssStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24));
+            }
+            else if (sheet.RuleCount > 0)
+            {
+                KcCssStatusText.Text = $"✓ 已启用并解析 {sheet.RuleCount} 条 CSS 规则";
+                KcCssStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
+            }
+            else
+            {
+                KcCssStatusText.Text = "请输入 CSS 规则或点击上方模板一键套用";
+                KcCssStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+            }
+        }
+
+        // Reusable HSV Color Wheel wiring for ALL 13 color pickers
+        private void WireColorWheelPickers()
+        {
+            ColorWheelControl.ColorChanged += (col, hex) => _activeColorWheelCallback?.Invoke(col, hex);
+            ColorWheelPopup.Closed += (_, _) => _activeColorWheelCallback = null;
+
+            AttachColorChip(KcTextColorChip, KcTextColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.TextColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcModTextColorChip, KcModTextColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.ModifierTextColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcColorChip, KcColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.Color = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcSecondaryColorChip, KcSecondaryColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.SecondaryColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcModColorChip, KcModColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.ModifierColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcModSecondaryColorChip, KcModSecondaryColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.ModifierSecondaryColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcBorderColorChip, KcBorderColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.BorderColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcModBorderColorChip, KcModBorderColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Keycap.ModifierBorderColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(KcBgColorChip, KcBgColorBox, allowAlpha: true, hex =>
+            {
+                _configService.Update(c => c.Keycap.BackgroundColor = hex);
+                RenderKeycapPreview();
+            });
+            AttachColorChip(MouseClickColorChip, MouseClickColorBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Mouse.ClickColor = hex);
+            });
+            AttachColorChip(GkAccentChip, GkAccentBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.GameKeys.AccentColor = hex);
+            });
+            AttachColorChip(GpAccentChip, GpAccentBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Gamepad.AccentColor = hex);
+            });
+            AttachColorChip(MascotAccentChip, MascotAccentBox, allowAlpha: false, hex =>
+            {
+                _configService.Update(c => c.Mascot.AccentColor = hex);
+                MascotPreview?.ApplyConfig(_configService.Current.Mascot, editMode: false);
+            });
+        }
+
+        private void AttachColorChip(Border chip, TextBox box, bool allowAlpha, Action<string> onColorApplied)
+        {
+            if (chip == null || box == null) return;
+            chip.Cursor = Cursors.Hand;
+            chip.ToolTip = "点击打开 HSV 颜色轮盘";
+            chip.MouseEnter += (_, _) => chip.BorderBrush = Brushes.White;
+            chip.MouseLeave += (_, _) => chip.BorderBrush = UiHelpers.GetFrozenBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF));
+            chip.MouseLeftButtonDown += (_, e) =>
+            {
+                OpenColorWheelFor(chip, box, allowAlpha, onColorApplied);
+                e.Handled = true;
+            };
+        }
+
+        private void OpenColorWheelFor(Border chip, TextBox box, bool allowAlpha, Action<string> onColorApplied)
+        {
+            var initial = UiHelpers.ParseColor(box.Text.Trim(), Color.FromRgb(0x3A, 0x86, 0xFF));
+            _activeColorWheelCallback = null;
+            ColorWheelControl.SetColor(initial, allowAlpha);
+            _activeColorWheelCallback = (_, hex) =>
+            {
+                box.Text = hex;
+                UpdateChip(chip, hex);
+                onColorApplied(hex);
+            };
+            ColorWheelPopup.PlacementTarget = chip;
+            ColorWheelPopup.IsOpen = true;
         }
 
         private void KcCaps_Changed(object sender, RoutedEventArgs e)
@@ -1430,11 +1711,15 @@ namespace Keyviz.Windows
         private void Gamepad_Changed(object sender, RoutedEventArgs e)
         {
             if (_loading) return;
+            bool showInStream = GpShowInStreamCheck.IsChecked == true;
+            _loading = true;
+            KcShowGamepadCheck.IsChecked = showInStream;
+            _loading = false;
             _configService.Update(c =>
             {
                 c.Gamepad.Enabled = GpEnabledCheck.IsChecked == true;
                 c.Gamepad.ShowOverlay = GpShowOverlayCheck.IsChecked == true;
-                c.Gamepad.ShowInKeycapStream = GpShowInStreamCheck.IsChecked == true;
+                c.Gamepad.ShowInKeycapStream = showInStream;
                 c.Gamepad.UseFaceButtonColors = GpFaceColorsCheck.IsChecked == true;
                 c.Gamepad.MultiControllerMode = GetComboTag(GpMultiModeCombo, "auto-active");
                 c.Gamepad.ControllerIndex = int.TryParse(GetComboTag(GpSlotCombo, "0"), out int s) ? s : 0;

@@ -72,6 +72,11 @@ namespace Keyviz.Tests
             Run("InputTelemetryService keeps zero records cached after LoadAndPrune and ReleaseReadCache", TestTelemetryLazyReleaseCache);
             Run("KeycapControl renders transparent text shadow with zero DropShadowEffect (STA)", TestKeycapNoDropShadowEffect);
             Run("UpdateCheckService validates repos, compares versions, parses GitHub JSON and throttles auto-check", TestUpdateCheckVersionAndParsing);
+            Run("LiquidGlassRefractor bends backdrop pixels with SDF alpha mask and chromatic dispersion (STA)", TestLiquidGlassRefractorOpticalOutput);
+            Run("New physics effects (droplet, jelly, liquid-splash, glitch, prism-glow, neon-scan) normalize and animate (STA)", TestNewPhysicsEffectsNormalizationAndPlay);
+            Run("KeycapCssEngine parses selectors, variables, gradients, shadows, backdrop-filter, presets and applies cleanly (STA)", TestCustomCssEngineAndKeycapApply);
+            Run("ColorMath HSV/RGB roundtrips accurately and ColorWheelPicker initializes cleanly (STA)", TestColorMathHsvAndColorWheel);
+            Run("Gamepad buttons render in KeycapStreamWindow including Liquid Glass optical tint (STA)", TestGamepadKeycapStreamRenderingAndLiquidTint);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -1894,6 +1899,277 @@ namespace Keyviz.Tests
                    restored.General.UpdateRepo == "strangelion/keyviz" &&
                    !string.IsNullOrEmpty(restored.General.LastUpdateCheckUtc),
                 "Update settings roundtrip cleanly through JSON");
+        }
+
+        private static void TestLiquidGlassRefractorOpticalOutput()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var backdrop = LiquidGlassRefractor.RenderPreviewBackdrop(240, 120);
+                    Assert(backdrop.Width == 240 && backdrop.Height == 120 && backdrop.Pixels.Length == 240 * 120 * 4,
+                        "Preview backdrop dimensions must match");
+
+                    var bmp = LiquidGlassRefractor.RenderRefractedGlass(
+                        backdrop, 40, 20, 96, 56,
+                        new LiquidGlassOptions(CornerRadius: 14, Refraction: 1.2, Dispersion: 0.5, BlurRadius: 4));
+                    Assert(bmp != null && bmp.PixelWidth == 96 && bmp.PixelHeight == 56,
+                        "Refracted liquid glass bitmap must be created with requested dimensions");
+
+                    byte[] pixels = new byte[96 * 56 * 4];
+                    bmp!.CopyPixels(pixels, 96 * 4, 0);
+                    // Top-left corner (0,0) must be transparent outside rounded rect SDF
+                    Assert(pixels[3] == 0, $"Corner outside rounded rect must be transparent, got alpha={pixels[3]}");
+                    // Center pixel must be visible and luminous
+                    int centerIdx = (28 * 96 + 48) * 4;
+                    Assert(pixels[centerIdx + 3] > 200, $"Center pixel must be opaque glass, got alpha={pixels[centerIdx + 3]}");
+
+                    var cfg = new AppConfig();
+                    cfg.Keycap.TransparentFill = true;
+                    cfg.Keycap.TransparentMaterial = "liquid-glass";
+                    cfg.Keycap.LiquidRealBackdrop = true;
+                    cfg.Keycap.LiquidRefraction = 1.25;
+                    cfg.Keycap.LiquidDispersion = 0.5;
+                    cfg.Keycap.LiquidBlurRadius = 5;
+
+                    var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg))!;
+                    Assert(restored.Keycap.LiquidRealBackdrop &&
+                           Math.Abs(restored.Keycap.LiquidRefraction - 1.25) < 0.001 &&
+                           Math.Abs(restored.Keycap.LiquidDispersion - 0.5) < 0.001 &&
+                           restored.Keycap.LiquidBlurRadius == 5,
+                        "Liquid glass optical settings must roundtrip through JSON");
+
+                    var kc = new KeycapControl();
+                    kc.Bind(new KeyEventItem("KeyA", Environment.TickCount64), cfg, isPressed: false, GamepadLayoutKind.Xbox);
+                    kc.ApplyLiquidBackdrop(backdrop, 40, 20, 80, 50, cfg);
+                    Assert(kc.HasRefractedBackdrop, "KeycapControl must display refracted backdrop bitmap in liquid-glass mode");
+
+                    cfg.Keycap.LiquidRealBackdrop = false;
+                    kc.Bind(new KeyEventItem("KeyA", Environment.TickCount64), cfg, isPressed: false, GamepadLayoutKind.Xbox);
+                    Assert(!kc.HasRefractedBackdrop, "Disabling LiquidRealBackdrop must clear refracted backdrop");
+
+                    // Edge-case safety: corrupt/undersized snapshot and NaN options must never crash or throw
+                    var corruptSnap = new BackdropSnapshot(new byte[8], 100, 100, 0, 0, 0);
+                    Assert(LiquidGlassRefractor.RenderRefractedGlass(corruptSnap, 0, 0, 40, 40,
+                        new LiquidGlassOptions(double.NaN, double.PositiveInfinity, double.NaN, 99)) == null,
+                        "Undersized BackdropSnapshot must fail safely without IndexOutOfRangeException");
+                    var nanSafe = LiquidGlassRefractor.RenderRefractedGlass(backdrop, 0, 0, 32, 32,
+                        new LiquidGlassOptions(double.NaN, double.NaN, double.NaN, 2, double.NaN, Colors.Cyan, double.NaN));
+                    Assert(nanSafe != null, "NaN LiquidGlassOptions must fall back cleanly");
+                    Assert(LiquidGlassRefractor.CaptureDesktopRegion(0, 0, 4000, 2000) == null,
+                        "Oversized desktop capture must be rejected by MaxCapturePixels guard");
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestNewPhysicsEffectsNormalizationAndPlay()
+        {
+            Assert(EffectPicker.Normalize("droplet,jelly") == "droplet,jelly", "Droplet and jelly should compose");
+            Assert(EffectPicker.Normalize("pulse,jelly") == "jelly", "Jelly must replace conflicting pulse");
+            Assert(EffectPicker.Normalize("jelly,impact") == "impact", "Impact must replace conflicting jelly");
+            Assert(EffectPicker.Normalize("prism-glow,neon-scan,liquid-splash,glitch") == "prism-glow,neon-scan,liquid-splash,glitch",
+                "All new effect IDs must normalize cleanly");
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var cfg = new AppConfig();
+                    var kc = new KeycapControl();
+                    kc.Bind(new KeyEventItem("Space", Environment.TickCount64), cfg, isPressed: true, GamepadLayoutKind.Xbox);
+                    kc.Measure(new Size(300, 120));
+                    kc.Arrange(new Rect(0, 0, 120, 52));
+
+                    kc.PlayEffect("droplet,jelly", Color.FromRgb(0x38, 0xBD, 0xF8), 220);
+                    var dropletLayer = (DropletTensionLayer)kc.FindName("DropletLayer");
+                    var pulseScale = (ScaleTransform)kc.FindName("PulseScale");
+                    var jellySkew = (SkewTransform)kc.FindName("JellySkew");
+                    Assert(dropletLayer.IsAnimating, "Droplet effect must activate DropletTensionLayer");
+                    Assert(pulseScale.HasAnimatedProperties && jellySkew.HasAnimatedProperties,
+                        "Jelly effect must animate both PulseScale and JellySkew");
+
+                    dropletLayer.StopAll();
+                    Assert(!dropletLayer.IsAnimating, "StopAll must cleanly stop DropletTensionLayer");
+
+                    kc.PlayEffect("liquid-splash,glitch", Color.FromRgb(0x22, 0xD3, 0xEE), 220);
+                    Assert(dropletLayer.IsAnimating, "Liquid-splash/glitch must activate DropletTensionLayer");
+                    dropletLayer.StopAll();
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestCustomCssEngineAndKeycapApply()
+        {
+            Assert(KeycapCssEngine.Presets.Length >= 5, "Expected at least 5 built-in CSS presets");
+            foreach (var preset in KeycapCssEngine.Presets)
+            {
+                var parsed = KeycapCssEngine.Parse(preset.Css);
+                Assert(parsed.HasAnyRules && parsed.Warnings.Count == 0,
+                    $"Built-in preset '{preset.Id}' must parse cleanly with zero warnings, got: {string.Join("; ", parsed.Warnings)}");
+            }
+
+            string css = """
+                :root { --glow: #22d3ee; }
+                keycap {
+                  background: linear-gradient(135deg, #0f172a, #1e293b);
+                  color: var(--glow);
+                  border: 2px solid var(--glow);
+                  border-radius: 18px;
+                  box-shadow: 0 0 14px rgba(34, 211, 238, 0.7);
+                  backdrop-filter: blur(6px) saturate(1.25);
+                  --refraction: 1.15;
+                  animation: jelly 500ms;
+                }
+                keycap:active { transform: scale(0.94) translateY(2px); }
+                group { background: transparent; border: none; }
+                """;
+            var sheet = KeycapCssEngine.Parse(css);
+            Assert(sheet.RuleCount == 3 && sheet.Warnings.Count == 0, $"Expected 3 clean CSS rules, got {sheet.RuleCount}");
+            var activeProps = sheet.ResolveKeycap(isPressed: true, isModifier: false, isGamepad: false);
+            Assert(activeProps.Background is LinearGradientBrush, "CSS linear-gradient must resolve to LinearGradientBrush");
+            Assert(activeProps.TextColor == Color.FromRgb(0x22, 0xD3, 0xEE), "CSS :root variable must resolve");
+            Assert(activeProps.Transform != null, "CSS :active transform must resolve");
+            Assert(activeProps.AnimationEffect == "jelly" && activeProps.AnimationDurationMs == 500, "CSS animation must resolve");
+            Assert(activeProps.BackdropBlur == 6 && Math.Abs((activeProps.Refraction ?? 0) - 1.15) < 0.001, "CSS backdrop-filter and --refraction must resolve");
+
+            // Edge-case safety: malformed rgba with multiple dots, NaN/Infinity, and >32KB oversized CSS must never throw
+            var badCss = KeycapCssEngine.Parse("keycap { background: rgba(1..2, 0, 0, 1..0); border-radius: NaN; opacity: Infinity; }");
+            Assert(badCss.RuleCount == 1, "Malformed CSS values must be ignored cleanly without throwing");
+            var hugeCss = KeycapCssEngine.Parse(new string(' ', 40000) + "keycap { color: #fff; }");
+            Assert(hugeCss.Warnings.Any(w => w.Contains("截断")), "Oversized CSS must be truncated safely");
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var cfg = new AppConfig();
+                    cfg.Keycap.CustomCssEnabled = true;
+                    cfg.Keycap.CustomCss = css;
+                    var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg))!;
+                    Assert(restored.Keycap.CustomCssEnabled && restored.Keycap.CustomCss == css,
+                        "Custom CSS settings must roundtrip through JSON");
+
+                    var kc = new KeycapControl();
+                    kc.Bind(new KeyEventItem("KeyE", Environment.TickCount64), cfg, isPressed: true, GamepadLayoutKind.Xbox);
+                    var shell = (Border)kc.FindName("OuterShell");
+                    var halo = (Border)kc.FindName("CssShadowHalo");
+                    var contentGrid = (Grid)kc.FindName("ContentGrid");
+                    Assert(shell.Background is LinearGradientBrush, "Custom CSS background must apply to OuterShell");
+                    Assert(shell.CornerRadius.TopLeft == 18, "Custom CSS border-radius must apply");
+                    Assert(halo.Visibility == Visibility.Visible && shell.Effect == null && contentGrid.Effect == null,
+                        "CSS box-shadow must render via lightweight CssShadowHalo with zero DropShadowEffect");
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestColorMathHsvAndColorWheel()
+        {
+            Color[] samples =
+            {
+                Color.FromRgb(0x3A, 0x86, 0xFF),
+                Color.FromRgb(0xFF, 0x00, 0x00),
+                Color.FromRgb(0x00, 0xFF, 0x80),
+                Color.FromRgb(0xFF, 0xFF, 0xFF),
+                Color.FromRgb(0x00, 0x00, 0x00),
+                Color.FromArgb(0x88, 0xA8, 0x55, 0xF7)
+            };
+            foreach (var c in samples)
+            {
+                var (h, s, v) = ColorMath.RgbToHsv(c);
+                var back = ColorMath.HsvToRgb(h, s, v, c.A);
+                Assert(Math.Abs(back.R - c.R) <= 1 && Math.Abs(back.G - c.G) <= 1 &&
+                       Math.Abs(back.B - c.B) <= 1 && back.A == c.A,
+                    $"HSV roundtrip mismatch for {c}: got {back}");
+            }
+
+            Assert(ColorMath.TryParseHex("#CC18181B", out var bg) && bg.A == 0xCC && bg.B == 0x1B, "8-digit hex must parse alpha");
+            Assert(ColorMath.FormatHex(Color.FromArgb(0xCC, 0x18, 0x18, 0x1B), includeAlpha: true) == "#CC18181B", "Hex format with alpha");
+
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var picker = new ColorWheelPicker();
+                    picker.SetColor(Color.FromArgb(0xCC, 0x3A, 0x86, 0xFF), allowAlpha: true);
+                    Assert(((Grid)picker.FindName("AlphaRow")).Visibility == Visibility.Visible, "Alpha row must show when allowAlpha=true");
+                    picker.SetColor(Color.FromRgb(0x22, 0xC5, 0x5E), allowAlpha: false);
+                    Assert(((Grid)picker.FindName("AlphaRow")).Visibility == Visibility.Collapsed, "Alpha row must hide when allowAlpha=false");
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestGamepadKeycapStreamRenderingAndLiquidTint()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var cfg = new AppConfig();
+                    cfg.Gamepad.Enabled = true;
+                    cfg.Gamepad.ShowInKeycapStream = true;
+                    cfg.General.ShowKeycapStream = false; // Even when keyboard stream is off, gamepad stream must show!
+                    cfg.Keycap.TransparentFill = true;
+                    cfg.Keycap.TransparentMaterial = "liquid-glass";
+
+                    var mgr = new InputStateManager(cfg);
+                    mgr.OnGamepadButton(GamepadButton.South, true, 1000);
+                    Assert(mgr.Groups.Count == 1 && mgr.Groups[0].Keys[0].IsGamepad,
+                        "Gamepad button must enter KeycapStream groups when ShowInKeycapStream=true");
+
+                    using var keeper = new OverlayTopmostKeeper();
+                    var win = new KeycapStreamWindow(keeper);
+                    try
+                    {
+                        var screen = DisplayService.GetPrimaryDisplay();
+                        win.Render(mgr.Groups, mgr.PressedKeys, cfg, GamepadLayoutKind.PlayStation, screen, listening: true);
+                        Assert(win.ActiveGroupVisualCount == 1, "KeycapStreamWindow must render gamepad group");
+                        var root = (Border)win.GetGroupVisualRoot(mgr.Groups[0].Id)!;
+                        var panel = (StackPanel)((Border)((Grid)root.Child).Children[1]).Child;
+                        var gpCap = (KeycapControl)panel.Children[0];
+                        Assert(((TextBlock)gpCap.FindName("LabelText")).Text == "×",
+                            "PlayStation South button must render as × in keycap stream");
+
+                        var backdrop = LiquidGlassRefractor.RenderPreviewBackdrop(160, 80);
+                        gpCap.ApplyLiquidBackdrop(backdrop, 10, 10, 56, 50, cfg);
+                        Assert(gpCap.HasRefractedBackdrop, "Gamepad button must support real optical liquid glass refraction");
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
         }
     }
 }

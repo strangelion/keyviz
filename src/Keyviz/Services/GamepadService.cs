@@ -851,63 +851,75 @@ namespace Keyviz.Services
                 int elapsed = 0;
 
                 GamepadButton prevBtns = GamepadButton.None;
-                while (elapsed < durationMs && !token.IsCancellationRequested)
+                try
                 {
-                    float t = elapsed / (float)durationMs;
-                    float angle = t * MathF.PI * 4f;
-                    float lx = MathF.Cos(angle) * 0.9f;
-                    float ly = MathF.Sin(angle) * 0.9f;
-                    float rx = MathF.Cos(-angle * 1.2f) * 0.8f;
-                    float ry = MathF.Sin(-angle * 1.2f) * 0.8f;
-                    float lt = (MathF.Sin(t * MathF.PI * 4f) + 1f) * 0.5f;
-                    float rt = (MathF.Cos(t * MathF.PI * 4f) + 1f) * 0.5f;
-
-                    GamepadButton btns = GamepadButton.None;
-                    int phase = (int)(t * 8f) % 8;
-                    btns |= phase switch
+                    while (elapsed < durationMs && !token.IsCancellationRequested)
                     {
-                        0 => GamepadButton.South,
-                        1 => GamepadButton.East,
-                        2 => GamepadButton.West,
-                        3 => GamepadButton.North,
-                        4 => GamepadButton.LB | GamepadButton.DPadUp,
-                        5 => GamepadButton.RB | GamepadButton.DPadRight,
-                        6 => GamepadButton.DPadDown | GamepadButton.LS,
-                        _ => GamepadButton.DPadLeft | GamepadButton.RS
-                    };
-                    if (lt > 0.35f) btns |= GamepadButton.LT;
-                    if (rt > 0.35f) btns |= GamepadButton.RT;
+                        float t = elapsed / (float)durationMs;
+                        float angle = t * MathF.PI * 4f;
+                        float lx = MathF.Cos(angle) * 0.9f;
+                        float ly = MathF.Sin(angle) * 0.9f;
+                        float rx = MathF.Cos(-angle * 1.2f) * 0.8f;
+                        float ry = MathF.Sin(-angle * 1.2f) * 0.8f;
+                        float lt = (MathF.Sin(t * MathF.PI * 4f) + 1f) * 0.5f;
+                        float rt = (MathF.Cos(t * MathF.PI * 4f) + 1f) * 0.5f;
 
-                    long now = Environment.TickCount64;
-                    var p1 = new GamepadSnapshot(
-                        true, 0, "Simulated Xbox Controller", "Simulated", GamepadLayoutKind.Xbox,
-                        btns, lx, ly, rx, ry, lt, rt, now);
-
-                    lock (_stateLock)
-                    {
-                        _simulatedSnapshots.Clear();
-                        _simulatedSnapshots.Add(p1);
-                        if (showTwo)
+                        GamepadButton btns = GamepadButton.None;
+                        int phase = (int)(t * 8f) % 8;
+                        btns |= phase switch
                         {
-                            var p2 = new GamepadSnapshot(
-                                true, 1, "Simulated DualSense", "Simulated", GamepadLayoutKind.PlayStation,
-                                btns, -lx, -ly, -rx, -ry, rt, lt, now);
-                            _simulatedSnapshots.Add(p2);
+                            0 => GamepadButton.South,
+                            1 => GamepadButton.East,
+                            2 => GamepadButton.West,
+                            3 => GamepadButton.North,
+                            4 => GamepadButton.LB | GamepadButton.DPadUp,
+                            5 => GamepadButton.RB | GamepadButton.DPadRight,
+                            6 => GamepadButton.DPadDown | GamepadButton.LS,
+                            _ => GamepadButton.DPadLeft | GamepadButton.RS
+                        };
+                        if (lt > 0.35f) btns |= GamepadButton.LT;
+                        if (rt > 0.35f) btns |= GamepadButton.RT;
+
+                        long now = Environment.TickCount64;
+                        var p1 = new GamepadSnapshot(
+                            true, 0, "Simulated Xbox Controller", "Simulated", GamepadLayoutKind.Xbox,
+                            btns, lx, ly, rx, ry, lt, rt, now);
+
+                        lock (_stateLock)
+                        {
+                            _simulatedSnapshots.Clear();
+                            _simulatedSnapshots.Add(p1);
+                            if (showTwo)
+                            {
+                                var p2 = new GamepadSnapshot(
+                                    true, 1, "Simulated DualSense", "Simulated", GamepadLayoutKind.PlayStation,
+                                    btns, -lx, -ly, -rx, -ry, rt, lt, now);
+                                _simulatedSnapshots.Add(p2);
+                            }
                         }
-                    }
 
-                    EmitSnapshotsChanged();
-                    GamepadActivityDetected?.Invoke();
-                    if (btns != prevBtns)
+                        EmitSnapshotsChanged();
+                        GamepadActivityDetected?.Invoke();
+                        if (btns != prevBtns)
+                        {
+                            var diffs = new List<(int Slot, GamepadButton Button, bool Pressed, GamepadLayoutKind Layout)>();
+                            CollectButtonDiffs(0, prevBtns, btns, GamepadLayoutKind.Xbox, diffs);
+                            foreach (var d in diffs) ButtonChanged?.Invoke(d.Slot, d.Button, d.Pressed, d.Layout);
+                            prevBtns = btns;
+                        }
+
+                        await Task.Delay(stepMs, token).ConfigureAwait(false);
+                        elapsed += stepMs;
+                    }
+                }
+                finally
+                {
+                    if (prevBtns != GamepadButton.None)
                     {
-                        var diffs = new List<(int Slot, GamepadButton Button, bool Pressed, GamepadLayoutKind Layout)>();
-                        CollectButtonDiffs(0, prevBtns, btns, GamepadLayoutKind.Xbox, diffs);
-                        foreach (var d in diffs) ButtonChanged?.Invoke(d.Slot, d.Button, d.Pressed, d.Layout);
-                        prevBtns = btns;
+                        var releaseDiffs = new List<(int Slot, GamepadButton Button, bool Pressed, GamepadLayoutKind Layout)>();
+                        CollectButtonDiffs(0, prevBtns, GamepadButton.None, GamepadLayoutKind.Xbox, releaseDiffs);
+                        foreach (var d in releaseDiffs) ButtonChanged?.Invoke(d.Slot, d.Button, d.Pressed, d.Layout);
                     }
-
-                    await Task.Delay(stepMs, token).ConfigureAwait(false);
-                    elapsed += stepMs;
                 }
             }
             catch (OperationCanceledException) { }

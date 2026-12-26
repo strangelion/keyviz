@@ -10,10 +10,26 @@ namespace Keyviz.Controls
 {
     public partial class KeycapControl : UserControl
     {
+        private static readonly FontFamily DefaultLabelFontFamily = new("Segoe UI Variable Text, Segoe UI");
+
         private bool _hasBoundOnce;
         private bool _lastIsPressed;
+        private Color _lastAccentTint;
+        private bool _lastIsGamepad;
+        private string? _cssAnimationEffect;
+        private int? _cssAnimationDurationMs;
+        private KeycapCssProperties? _lastCssProps;
+        private BackdropSnapshot? _lastBackdropRef;
+        private (int Ox, int Oy, int Pw, int Ph, double Refr, double Disp, int Blur, double Sat) _lastBackdropKey;
 
         public bool HasVectorIcon => IconBox.Visibility == Visibility.Visible && IconBox.Child != null;
+        public bool HasRefractedBackdrop => LiquidBackdropLayer.Visibility == Visibility.Visible && LiquidBackdropLayer.Background is ImageBrush;
+        internal string? CssAnimationEffect => _cssAnimationEffect;
+        internal int? CssAnimationDurationMs => _cssAnimationDurationMs;
+        internal bool NeedsOpticalBackdrop(AppConfig config) =>
+            (config.Keycap.HasLiquidGlass && config.Keycap.LiquidRealBackdrop) ||
+            (config.Keycap.CustomCssEnabled && _lastCssProps != null &&
+             (_lastCssProps.BackdropBlur.HasValue || _lastCssProps.Refraction.HasValue));
 
         public KeycapControl()
         {
@@ -417,26 +433,256 @@ namespace Keyviz.Controls
                 CountBadge.Visibility = Visibility.Collapsed;
             }
 
+            // Reset optional CSS & optical layers before applying Custom CSS
+            _lastAccentTint = primaryColor;
+            _lastIsGamepad = isGamepad;
+            _cssAnimationEffect = null;
+            _cssAnimationDurationMs = null;
+            _lastCssProps = null;
+            OuterShell.Opacity = 1.0;
+            CssTransformHost.Children.Clear();
+            CssShadowHalo.Visibility = Visibility.Collapsed;
+            if (!Equals(LabelText.FontFamily, DefaultLabelFontFamily))
+            {
+                LabelText.FontFamily = DefaultLabelFontFamily;
+                LabelShadow.FontFamily = DefaultLabelFontFamily;
+            }
+            if (LabelText.FontWeight != FontWeights.SemiBold)
+            {
+                LabelText.FontWeight = FontWeights.SemiBold;
+                LabelShadow.FontWeight = FontWeights.SemiBold;
+            }
+
+            if (kc.CustomCssEnabled && !string.IsNullOrWhiteSpace(kc.CustomCss))
+            {
+                var sheet = KeycapCssEngine.GetCached(kc.CustomCss);
+                var css = sheet.ResolveKeycap(isPressed, item.IsModifier, isGamepad);
+                _lastCssProps = css;
+                _cssAnimationEffect = css.AnimationEffect;
+                _cssAnimationDurationMs = css.AnimationDurationMs;
+
+                if (css.Background != null)
+                {
+                    OuterShell.Background = css.Background;
+                    InnerFace.Background = Brushes.Transparent;
+                    OuterShell.Padding = new Thickness(0);
+                    GlassGrainLayer.Visibility = Visibility.Collapsed;
+                    GlassSheen.Visibility = Visibility.Collapsed;
+                }
+                if (css.TextColor.HasValue)
+                {
+                    var cssTextBrush = UiHelpers.GetFrozenBrush(css.TextColor.Value);
+                    LabelText.Foreground = cssTextBrush;
+                    SymbolText.Foreground = cssTextBrush;
+                    if (showVector) IconBox.Child = KeycapIcons.CreateIcon(item.Name, cssTextBrush);
+                }
+                if (css.BorderBrush != null && rainbowRim == null)
+                {
+                    OuterShell.BorderBrush = css.BorderBrush;
+                    InnerFace.BorderBrush = Brushes.Transparent;
+                    InnerFace.BorderThickness = new Thickness(0);
+                }
+                if (css.BorderWidth.HasValue)
+                {
+                    OuterShell.BorderThickness = new Thickness(css.BorderWidth.Value);
+                }
+                if (css.BorderRadius.HasValue)
+                {
+                    OuterShell.CornerRadius = css.BorderRadius.Value;
+                    double inR = Math.Max(0, css.BorderRadius.Value.TopLeft - Math.Max(1, OuterShell.BorderThickness.Left));
+                    InnerFace.CornerRadius = new CornerRadius(inR);
+                    RippleRing.CornerRadius = OuterShell.CornerRadius;
+                    WaveGlow.CornerRadius = OuterShell.CornerRadius;
+                    RippleEcho.CornerRadius = OuterShell.CornerRadius;
+                    ShimmerSurface.CornerRadius = InnerFace.CornerRadius;
+                    ImpactFlash.CornerRadius = InnerFace.CornerRadius;
+                }
+                if (css.Padding.HasValue)
+                {
+                    ContentGrid.Margin = css.Padding.Value;
+                }
+                if (css.FontSize.HasValue)
+                {
+                    LabelText.FontSize = css.FontSize.Value;
+                    LabelShadow.FontSize = css.FontSize.Value;
+                }
+                if (css.FontWeight.HasValue)
+                {
+                    LabelText.FontWeight = css.FontWeight.Value;
+                    LabelShadow.FontWeight = css.FontWeight.Value;
+                }
+                if (css.FontFamily != null)
+                {
+                    LabelText.FontFamily = css.FontFamily;
+                    LabelShadow.FontFamily = css.FontFamily;
+                }
+                if (css.Opacity.HasValue)
+                {
+                    OuterShell.Opacity = css.Opacity.Value;
+                }
+                if (css.Transform != null && css.Transform != Transform.Identity)
+                {
+                    CssTransformHost.Children.Add(css.Transform);
+                }
+                if (css.ShadowColor.HasValue && css.ShadowColor.Value.A > 0 && css.ShadowBlur > 0)
+                {
+                    double haloSpread = Math.Clamp(css.ShadowBlur * 0.35, 1.5, 8.0);
+                    CssShadowHalo.Margin = css.ShadowInset ? new Thickness(1) : new Thickness(-haloSpread);
+                    CssShadowHalo.CornerRadius = new CornerRadius(OuterShell.CornerRadius.TopLeft + (css.ShadowInset ? 0 : haloSpread));
+                    CssShadowHalo.BorderThickness = new Thickness(Math.Clamp(css.ShadowBlur * 0.28, 1.5, 6.0));
+                    CssShadowHalo.BorderBrush = UiHelpers.GetFrozenBrush(
+                        KeycapLighting.Alpha(css.ShadowColor.Value, (byte)(css.ShadowColor.Value.A * 0.65)));
+                    CssShadowHalo.Background = css.ShadowInset
+                        ? Brushes.Transparent
+                        : UiHelpers.GetFrozenBrush(KeycapLighting.Alpha(css.ShadowColor.Value, (byte)(css.ShadowColor.Value.A * 0.18)));
+                    CssShadowHalo.Visibility = Visibility.Visible;
+                }
+            }
+
+            if (!NeedsOpticalBackdrop(config))
+            {
+                ClearLiquidBackdrop();
+            }
+
             _hasBoundOnce = true;
             _lastIsPressed = isPressed;
         }
 
-        internal void PlayEffect(string effectKind, Color accentColor, int durationMs)
+        public void ClearLiquidBackdrop()
         {
-            string effects = EffectPicker.Normalize(effectKind);
-            foreach (var effect in effects.Split(','))
+            _lastBackdropRef = null;
+            LiquidBackdropLayer.Background = null;
+            LiquidBackdropLayer.Visibility = Visibility.Collapsed;
+        }
+
+        public void StopAllEffects()
+        {
+            DropletLayer.StopAll();
+            PressLights.Clear();
+            ClearLiquidBackdrop();
+        }
+
+        public void ApplyLiquidBackdrop(BackdropSnapshot? backdrop, int offsetX, int offsetY, int pixelWidth, int pixelHeight, AppConfig config)
+        {
+            if (backdrop == null || !NeedsOpticalBackdrop(config) || pixelWidth < 4 || pixelHeight < 4)
+            {
+                ClearLiquidBackdrop();
+                return;
+            }
+
+            var kc = config.Keycap;
+            double refraction = _lastCssProps?.Refraction ?? kc.LiquidRefraction;
+            double dispersion = _lastCssProps?.Dispersion ?? kc.LiquidDispersion;
+            int blur = _lastCssProps?.BackdropBlur ?? kc.LiquidBlurRadius;
+            double sat = _lastCssProps?.BackdropSaturate ?? 1.18;
+
+            var key = (offsetX, offsetY, pixelWidth, pixelHeight, refraction, dispersion, blur, sat);
+            if (ReferenceEquals(_lastBackdropRef, backdrop) && _lastBackdropKey.Equals(key) && HasRefractedBackdrop)
+            {
+                return;
+            }
+
+            double radiusPx = Math.Max(2.0, InnerFace.CornerRadius.TopLeft * (pixelHeight / Math.Max(1.0, ActualHeight > 1 ? ActualHeight : pixelHeight)));
+
+            Color? tint = _lastIsGamepad ? _lastAccentTint : null;
+            double tintStrength = _lastIsGamepad ? 0.22 : 0.0;
+
+            var opts = new LiquidGlassOptions(radiusPx, refraction, dispersion, blur, sat, tint, tintStrength);
+            var bmp = LiquidGlassRefractor.RenderRefractedGlass(backdrop, offsetX, offsetY, pixelWidth, pixelHeight, opts);
+            if (bmp != null)
+            {
+                var brush = new ImageBrush(bmp) { Stretch = Stretch.Fill };
+                brush.Freeze();
+                LiquidBackdropLayer.Background = brush;
+                LiquidBackdropLayer.Visibility = Visibility.Visible;
+                _lastBackdropRef = backdrop;
+                _lastBackdropKey = key;
+            }
+            else
+            {
+                ClearLiquidBackdrop();
+            }
+        }
+
+        public void PlayEffect(string effectKind, Color accentColor, int durationMs)
+        {
+            string combined = effectKind ?? "none";
+            if (!string.IsNullOrWhiteSpace(_cssAnimationEffect))
+            {
+                combined = combined == "none" ? _cssAnimationEffect! : $"{combined},{_cssAnimationEffect}";
+            }
+            int effectiveDur = _cssAnimationDurationMs ?? durationMs;
+            string effects = EffectPicker.Normalize(combined);
+            bool hasJelly = false;
+            var list = effects.Split(',');
+            foreach (var e in list)
+            {
+                if (e == "jelly") hasJelly = true;
+            }
+
+            foreach (var effect in list)
             {
                 switch (effect)
                 {
-                    case "shimmer": PlayShimmer(durationMs); break;
-                    case "ripple": PlayRipple(accentColor, durationMs); break;
-                    case "double-ripple": PlayDoubleRipple(accentColor, durationMs); break;
-                    case "pulse": PlayPressPulse(durationMs); break;
-                    case "impact": PlayImpactFlash(accentColor, durationMs); break;
-                    case "sparks": PlaySparks(accentColor, durationMs, !effects.Contains("impact")); break;
+                    case "shimmer": PlayShimmer(effectiveDur); break;
+                    case "ripple": PlayRipple(accentColor, effectiveDur); break;
+                    case "double-ripple": PlayDoubleRipple(accentColor, effectiveDur); break;
+                    case "pulse": PlayPressPulse(effectiveDur); break;
+                    case "impact": PlayImpactFlash(accentColor, effectiveDur); break;
+                    case "sparks": PlaySparks(accentColor, effectiveDur, !effects.Contains("impact")); break;
+                    case "droplet": PlayDroplet(accentColor, effectiveDur, !hasJelly); break;
+                    case "jelly": PlayJelly(effectiveDur); break;
+                    case "liquid-splash": PlayLiquidSplash(accentColor, effectiveDur); break;
+                    case "glitch": PlayGlitch(effectiveDur); break;
                 }
             }
-            PressLights.Play(OuterShell, effects, accentColor, durationMs);
+            PressLights.Play(OuterShell, effects, accentColor, effectiveDur);
+        }
+
+        public void PlayDroplet(Color accentColor, int durationMs, bool wobbleBody = true)
+        {
+            double radius = Math.Max(6, OuterShell.CornerRadius.TopLeft);
+            DropletLayer.PlayDroplet(accentColor, radius, durationMs);
+            if (wobbleBody)
+            {
+                // Gentle surface-tension capillary breathing wobble
+                var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 300, 420, 820));
+                PulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, Envelope(dur,
+                    (0.00, 1.00), (0.14, 1.08), (0.34, 0.96), (0.56, 1.03), (0.78, 0.99), (1.00, 1.00)));
+                PulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, Envelope(dur,
+                    (0.00, 1.00), (0.14, 0.93), (0.34, 1.05), (0.56, 0.975), (0.78, 1.01), (1.00, 1.00)));
+            }
+        }
+
+        public void PlayJelly(int durationMs)
+        {
+            // Volume-preserving damped harmonic gelatin squash-and-stretch (ScaleX * ScaleY ≈ 1.0)
+            var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 310, 440, 860));
+            PulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, Envelope(dur,
+                (0.00, 1.00), (0.13, 1.24), (0.30, 0.85), (0.48, 1.12), (0.66, 0.94), (0.83, 1.035), (1.00, 1.00)));
+            PulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, Envelope(dur,
+                (0.00, 1.00), (0.13, 0.80), (0.30, 1.17), (0.48, 0.895), (0.66, 1.06), (0.83, 0.968), (1.00, 1.00)));
+            JellySkew.BeginAnimation(SkewTransform.AngleXProperty, Envelope(dur,
+                (0.00, 0.0), (0.16, -3.6), (0.36, 2.4), (0.58, -1.2), (0.80, 0.5), (1.00, 0.0)));
+
+            if (CountBadge.Visibility == Visibility.Visible)
+            {
+                var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 };
+                BadgeScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.38, 1.0, dur) { EasingFunction = ease });
+                BadgeScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.38, 1.0, dur) { EasingFunction = ease });
+            }
+        }
+
+        public void PlayLiquidSplash(Color accentColor, int durationMs)
+        {
+            double radius = Math.Max(6, OuterShell.CornerRadius.TopLeft);
+            DropletLayer.PlayLiquidSplash(accentColor, radius, durationMs);
+            PlayShimmer(durationMs);
+        }
+
+        public void PlayGlitch(int durationMs)
+        {
+            DropletLayer.PlayGlitch(durationMs);
         }
 
         public void PlayShimmer(int durationMs)
