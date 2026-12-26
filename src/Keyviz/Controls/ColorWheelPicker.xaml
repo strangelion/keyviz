@@ -19,16 +19,45 @@
                     <TextBlock Text="颜色轮盘" FontSize="13" FontWeight="SemiBold" Foreground="#FFF1F5F9"/>
                     <TextBlock x:Name="RgbReadoutText" Text="RGB(58, 134, 255)" FontSize="10.5" Foreground="#FF94A3B8" FontFamily="Consolas, Segoe UI" Margin="0,1,0,0"/>
                 </StackPanel>
-                <Border Grid.Column="1" CornerRadius="7" BorderBrush="#44FFFFFF" BorderThickness="1" ClipToBounds="True" Height="26" Width="54">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border x:Name="OriginalColorSwatch" Grid.Column="0" ToolTip="原色（点击还原）" Cursor="Hand" MouseLeftButtonDown="OriginalSwatch_Click"/>
-                        <Border x:Name="CurrentColorSwatch" Grid.Column="1" ToolTip="当前颜色"/>
-                    </Grid>
-                </Border>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border CornerRadius="7" BorderBrush="#44FFFFFF" BorderThickness="1" ClipToBounds="True" Height="26" Width="50">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="OriginalColorSwatch" Grid.Column="0" ToolTip="原色（点击还原）" Cursor="Hand" MouseLeftButtonDown="OriginalSwatch_Click"/>
+                            <Border x:Name="CurrentColorSwatch" Grid.Column="1" ToolTip="当前颜色"/>
+                        </Grid>
+                    </Border>
+                    <Button x:Name="CloseBtn"
+                            Content="✕"
+                            Width="24"
+                            Height="24"
+                            Margin="6,0,0,0"
+                            FontSize="11"
+                            Foreground="#FF94A3B8"
+                            Background="#FF1E2433"
+                            BorderBrush="#2AFFFFFF"
+                            BorderThickness="1"
+                            Cursor="Hand"
+                            ToolTip="关闭颜色轮盘"
+                            Click="CloseBtn_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="#FF2C3448"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </StackPanel>
             </Grid>
 
             <!-- Circular HSV Hue/Saturation Wheel -->

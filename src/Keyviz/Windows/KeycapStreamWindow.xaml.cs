@@ -24,6 +24,7 @@ namespace Keyviz.Windows
         {
             public long GroupId { get; init; }
             public Brush? RainbowRim { get; init; }
+            public LiquidBridgeLayer? LiquidBridge { get; init; }
             public Border RootBorder { get; init; } = null!;
             public StackPanel Panel { get; init; } = null!;
             public List<(string KeyName, int LastCount, KeycapControl Control)> Keys { get; } = new();
@@ -116,6 +117,7 @@ namespace Keyviz.Windows
             {
                 GlassBrushes.StopRainbowRimAnimation(entry.RainbowRim);
                 GlassBrushes.StopRainbowRimAnimation(entry.RootBorder.BorderBrush);
+                entry.LiquidBridge?.Detach();
                 foreach (var (_, _, ctrl) in entry.Keys)
                 {
                     ctrl.StopAllEffects();
@@ -261,6 +263,8 @@ namespace Keyviz.Windows
             bool animateEnabled = !includeEditBarHeight && animKind != "none";
             bool hasCssAnim = cfg.Keycap.CustomCssEnabled && !string.IsNullOrWhiteSpace(cfg.Keycap.CustomCss) &&
                               !string.IsNullOrWhiteSpace(KeycapCssEngine.GetCached(cfg.Keycap.CustomCss).Keycap.AnimationEffect);
+            bool dropletBridge = !includeEditBarHeight && IsDropletBridgeEnabled(cfg);
+            double keyGap = dropletBridge ? 11 : 6;
             bool playKeyEffect = !includeEditBarHeight && (effectKind is not ("none" or "rainbow-rim") || hasCssAnim);
             var accentColor = GlassBrushes.KeycapAccent(cfg.Keycap);
 
@@ -282,6 +286,7 @@ namespace Keyviz.Windows
                 {
                     GlassBrushes.StopRainbowRimAnimation(stale.RainbowRim);
                     GlassBrushes.StopRainbowRimAnimation(stale.RootBorder.BorderBrush);
+                    stale.LiquidBridge?.Detach();
                     foreach (var (_, _, ctrl) in stale.Keys) ctrl.StopAllEffects();
                     KeycapStreamHost.Children.Remove(stale.RootBorder);
                     _activeVisuals.Remove(staleId);
@@ -315,6 +320,10 @@ namespace Keyviz.Windows
                         existing.Keys.RemoveAt(lastIdx);
                     }
 
+                    existing.LiquidBridge?.Configure(cfg, dropletBridge);
+                    bool anyNewKeyJoined = false;
+                    bool anyKeyPulsed = false;
+
                     for (int ki = 0; ki < group.Keys.Count; ki++)
                     {
                         var keyItem = group.Keys[ki];
@@ -327,21 +336,23 @@ namespace Keyviz.Windows
                             bool sameKey = string.Equals(prev.KeyName, keyItem.Name, StringComparison.Ordinal);
 
                             prev.Control.Visibility = Visibility.Visible;
-                            prev.Control.Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0);
+                            prev.Control.Margin = new Thickness(ki > 0 ? keyGap : 0, 0, 0, 0);
                             prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout, existing.RainbowRim);
                             existing.Keys[ki] = (keyItem.Name, keyItem.PressedCount, prev.Control);
 
                             if (playKeyEffect && isLatestGroup && (countIncreased || !sameKey))
                             {
+                                anyKeyPulsed = true;
                                 var ctrl = prev.Control;
                                 pendingStarts.Add(() => ctrl.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs));
                             }
                         }
                         else
                         {
+                            anyNewKeyJoined = true;
                             var keycap = new KeycapControl
                             {
-                                Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0)
+                                Margin = new Thickness(ki > 0 ? keyGap : 0, 0, 0, 0)
                             };
                             keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout, existing.RainbowRim);
                             existing.Panel.Children.Add(keycap);
@@ -357,6 +368,14 @@ namespace Keyviz.Windows
                             if (playKeyEffect && isLatestGroup)
                                 pendingStarts.Add(() => keycap.PlayEffect(effectKind, accentColor, cfg.Appearance.AnimationDurationMs));
                         }
+                    }
+
+                    if (dropletBridge && existing.LiquidBridge != null && isLatestGroup && (anyNewKeyJoined || anyKeyPulsed))
+                    {
+                        var br = existing.LiquidBridge;
+                        bool joined = anyNewKeyJoined;
+                        int dur = cfg.Appearance.AnimationDurationMs;
+                        pendingStarts.Add(() => br.TriggerSurfaceTension(dur, isNewJoin: joined));
                     }
                 }
                 else
@@ -377,7 +396,7 @@ namespace Keyviz.Windows
                         bool isPressed = isLatestGroup && !keyItem.IsReleased && pressedKeys.Contains(keyItem.Name);
                         var keycap = new KeycapControl
                         {
-                            Margin = new Thickness(ki > 0 ? 6 : 0, 0, 0, 0)
+                            Margin = new Thickness(ki > 0 ? keyGap : 0, 0, 0, 0)
                         };
                         keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout, rainbowRim);
                         panel.Children.Add(keycap);
@@ -401,6 +420,17 @@ namespace Keyviz.Windows
                         accentColor,
                         new Thickness(10, 7, 10, 7));
                     ApplyCustomCssToGroup(groupBorder, cfg);
+                    LiquidBridgeLayer? liquidBridge = null;
+                    if (dropletBridge)
+                    {
+                        liquidBridge = AttachLiquidBridge(groupBorder, panel, cfg);
+                        if (isLatestGroup && group.Keys.Count >= 2)
+                        {
+                            var br = liquidBridge;
+                            int dur = cfg.Appearance.AnimationDurationMs;
+                            pendingStarts.Add(() => br.TriggerSurfaceTension(dur, isNewJoin: true));
+                        }
+                    }
                     groupBorder.Margin = groupMargin;
                     groupBorder.HorizontalAlignment = hAlign;
 
@@ -408,6 +438,7 @@ namespace Keyviz.Windows
                     {
                         GroupId = group.Id,
                         RainbowRim = rainbowRim,
+                        LiquidBridge = liquidBridge,
                         RootBorder = groupBorder,
                         Panel = panel
                     };
@@ -707,6 +738,31 @@ namespace Keyviz.Windows
                     catch { }
                 }
             }
+        }
+
+        internal static bool IsDropletBridgeEnabled(AppConfig cfg)
+        {
+            string effects = EffectPicker.Normalize(cfg.Appearance.KeycapEffect);
+            if (effects.Split(',').Contains("droplet")) return true;
+            if (cfg.Keycap.CustomCssEnabled && !string.IsNullOrWhiteSpace(cfg.Keycap.CustomCss))
+            {
+                string? cssAnim = KeycapCssEngine.GetCached(cfg.Keycap.CustomCss).Keycap.AnimationEffect;
+                if (!string.IsNullOrWhiteSpace(cssAnim) && cssAnim.Split(',').Contains("droplet")) return true;
+            }
+            return false;
+        }
+
+        internal static LiquidBridgeLayer AttachLiquidBridge(Border groupRoot, StackPanel keysPanel, AppConfig cfg)
+        {
+            var bridge = new LiquidBridgeLayer();
+            bridge.Attach(keysPanel);
+            bridge.Configure(cfg, enabled: true);
+            if (groupRoot.Child is Grid layers)
+            {
+                Panel.SetZIndex(bridge, 1);
+                layers.Children.Add(bridge);
+            }
+            return bridge;
         }
 
         internal static void ApplyCustomCssToGroup(Border groupRoot, AppConfig cfg)

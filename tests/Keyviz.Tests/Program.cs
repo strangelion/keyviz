@@ -77,6 +77,7 @@ namespace Keyviz.Tests
             Run("KeycapCssEngine parses selectors, variables, gradients, shadows, backdrop-filter, presets and applies cleanly (STA)", TestCustomCssEngineAndKeycapApply);
             Run("ColorMath HSV/RGB roundtrips accurately and ColorWheelPicker initializes cleanly (STA)", TestColorMathHsvAndColorWheel);
             Run("Gamepad buttons render in KeycapStreamWindow including Liquid Glass optical tint (STA)", TestGamepadKeycapStreamRenderingAndLiquidTint);
+            Run("Droplet effect fuses adjacent keycaps with LiquidBridgeLayer metaball bridges (STA)", TestInterKeycapLiquidBridge);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -2158,6 +2159,78 @@ namespace Keyviz.Tests
                         var backdrop = LiquidGlassRefractor.RenderPreviewBackdrop(160, 80);
                         gpCap.ApplyLiquidBackdrop(backdrop, 10, 10, 56, 50, cfg);
                         Assert(gpCap.HasRefractedBackdrop, "Gamepad button must support real optical liquid glass refraction");
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestInterKeycapLiquidBridge()
+        {
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using var keeper = new OverlayTopmostKeeper();
+                    var win = new KeycapStreamWindow(keeper);
+                    try
+                    {
+                        var cfg = new AppConfig();
+                        cfg.Appearance.Animation = "none";
+                        cfg.Appearance.KeycapEffect = "droplet";
+                        cfg.Keycap.TransparentFill = true;
+                        cfg.Keycap.TransparentMaterial = "liquid-glass";
+
+                        long now = Environment.TickCount64;
+                        var group = new KeyGroup
+                        {
+                            Id = 42,
+                            CreatedAtMs = now,
+                            Keys = new List<KeyEventItem>
+                            {
+                                new("ControlLeft", now),
+                                new("KeyC", now)
+                            }
+                        };
+                        var screen = DisplayService.GetPrimaryDisplay();
+                        win.Show();
+                        win.Render(new[] { group }, new[] { "ControlLeft", "KeyC" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+
+                        var root = (Border)win.GetGroupVisualRoot(group.Id)!;
+                        var layers = (Grid)root.Child;
+                        var bridge = layers.Children.OfType<LiquidBridgeLayer>().FirstOrDefault();
+                        Assert(bridge != null && bridge.IsBridgeEnabled, "Droplet effect must attach LiquidBridgeLayer to group");
+                        Assert(Panel.GetZIndex(bridge!) == 1, "LiquidBridgeLayer must sit behind keycaps (ZIndex=1) so labels stay crisp");
+
+                        var dv = new DrawingVisual();
+                        using (var dc = dv.RenderOpen())
+                        {
+                            var method = typeof(LiquidBridgeLayer).GetMethod("OnRender", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                            method.Invoke(bridge, new object[] { dc });
+                        }
+                        Assert(bridge!.ConnectedPairCount == 1, $"Expected 1 liquid bridge connecting 2 adjacent keys, got {bridge.ConnectedPairCount}");
+
+                        // Adding a 3rd key should expand to 2 bridges and trigger merge animation
+                        group.Keys.Add(new KeyEventItem("Space", now));
+                        win.Render(new[] { group }, new[] { "ControlLeft", "KeyC", "Space" }, cfg, GamepadLayoutKind.Xbox, screen, listening: true);
+                        using (var dc = dv.RenderOpen())
+                        {
+                            var method = typeof(LiquidBridgeLayer).GetMethod("OnRender", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                            method.Invoke(bridge, new object[] { dc });
+                        }
+                        Assert(bridge.ConnectedPairCount == 2, $"Expected 2 liquid bridges connecting 3 adjacent keys, got {bridge.ConnectedPairCount}");
+
+                        bridge.Detach();
+                        Assert(!bridge.IsAnimating && !bridge.IsBridgeEnabled, "Detach must cleanly stop animation and disable bridge");
                     }
                     finally
                     {

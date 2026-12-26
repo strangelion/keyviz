@@ -15,6 +15,8 @@ namespace Keyviz.Controls
         private bool _hasBoundOnce;
         private bool _lastIsPressed;
         private Color _lastAccentTint;
+        private Color _surfacePrimaryColor = Colors.White;
+        private Color _surfaceBorderColor = Color.FromRgb(0x1A, 0x1A, 0x1A);
         private bool _lastIsGamepad;
         private string? _cssAnimationEffect;
         private int? _cssAnimationDurationMs;
@@ -24,6 +26,11 @@ namespace Keyviz.Controls
 
         public bool HasVectorIcon => IconBox.Visibility == Visibility.Visible && IconBox.Child != null;
         public bool HasRefractedBackdrop => LiquidBackdropLayer.Visibility == Visibility.Visible && LiquidBackdropLayer.Background is ImageBrush;
+        public FrameworkElement ShellElement => OuterShell;
+        public Color SurfacePrimaryColor => _surfacePrimaryColor;
+        public Color SurfaceBorderColor => _surfaceBorderColor;
+        public double SurfaceCornerRadius => OuterShell.CornerRadius.TopLeft;
+        public double SurfaceBorderWidth => OuterShell.BorderThickness.Left;
         internal string? CssAnimationEffect => _cssAnimationEffect;
         internal int? CssAnimationDurationMs => _cssAnimationDurationMs;
         internal bool NeedsOpticalBackdrop(AppConfig config) =>
@@ -435,6 +442,8 @@ namespace Keyviz.Controls
 
             // Reset optional CSS & optical layers before applying Custom CSS
             _lastAccentTint = primaryColor;
+            _surfacePrimaryColor = ExtractSampleColor(InnerFace.Background, ExtractSampleColor(OuterShell.Background, primaryColor));
+            _surfaceBorderColor = ExtractSampleColor(OuterShell.BorderBrush, borderColor);
             _lastIsGamepad = isGamepad;
             _cssAnimationEffect = null;
             _cssAnimationDurationMs = null;
@@ -544,9 +553,23 @@ namespace Keyviz.Controls
                 ClearLiquidBackdrop();
             }
 
+            if (kc.CustomCssEnabled && _lastCssProps != null)
+            {
+                _surfacePrimaryColor = ExtractSampleColor(OuterShell.Background, _surfacePrimaryColor);
+                _surfaceBorderColor = ExtractSampleColor(OuterShell.BorderBrush, _surfaceBorderColor);
+            }
+
             _hasBoundOnce = true;
             _lastIsPressed = isPressed;
         }
+
+        private static Color ExtractSampleColor(Brush? brush, Color fallback) => brush switch
+        {
+            SolidColorBrush scb when scb.Color.A > 10 => scb.Color,
+            LinearGradientBrush lgb when lgb.GradientStops.Count > 0 => lgb.GradientStops[lgb.GradientStops.Count / 2].Color,
+            RadialGradientBrush rgb when rgb.GradientStops.Count > 0 => rgb.GradientStops[0].Color,
+            _ => fallback
+        };
 
         public void ClearLiquidBackdrop()
         {

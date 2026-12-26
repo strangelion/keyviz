@@ -17,7 +17,7 @@ namespace Keyviz.Controls
             ("ripple", "渐隐波纹", false),
             ("prism-glow", "棱镜色散光晕", false),
             ("neon-scan", "赛博激光扫描", false),
-            ("droplet", "水滴表面张力", true),
+            ("droplet", "水滴粘连张力", true),
             ("jelly", "果冻 Q 弹", true),
             ("liquid-splash", "液态飞溅涟漪", true),
             ("glitch", "故障切片", true),

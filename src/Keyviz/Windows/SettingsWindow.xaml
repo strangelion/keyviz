@@ -2089,9 +2089,9 @@
             </Border>
         </Grid>
 
-        <!-- Shared non-blocking HSV Color Wheel Popup (lazily rendered once on click) -->
+        <!-- Shared non-blocking HSV Color Wheel Popup (lazily rendered once on click; explicit light-dismiss avoids WPF StaysOpen=False click-release glitch) -->
         <Popup x:Name="ColorWheelPopup"
-               StaysOpen="False"
+               StaysOpen="True"
                AllowsTransparency="True"
                Placement="Bottom"
                PopupAnimation="Fade"

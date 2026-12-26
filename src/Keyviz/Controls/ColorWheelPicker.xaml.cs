@@ -31,6 +31,7 @@ namespace Keyviz.Controls
         private bool _suppressEvent;
 
         public event Action<Color, string>? ColorChanged;
+        public event Action? CloseRequested;
 
         public ColorWheelPicker()
         {
@@ -266,6 +267,11 @@ namespace Keyviz.Controls
         {
             ApplyColorInternal(_originalColor, emit: true);
             e.Handled = true;
+        }
+
+        private void CloseBtn_Click(object sender, RoutedEventArgs e)
+        {
+            CloseRequested?.Invoke();
         }
 
         private void HexInput_KeyDown(object sender, KeyEventArgs e)

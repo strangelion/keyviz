@@ -71,6 +71,7 @@ namespace Keyviz.Windows
         private Brush? _previewRainbowRim;
         private BackdropSnapshot? _previewBackdrop;
         private Action<Color, string>? _activeColorWheelCallback;
+        private Border? _activeColorChip;
         private string? _recordingTarget; // "toggle" | "edit" | null
         private readonly List<string> _recordedKeys = new List<string>();
 
@@ -112,12 +113,15 @@ namespace Keyviz.Windows
             };
 
             PreviewKeyDown += OnShortcutRecorderKeyDown;
+            PreviewMouseDown += OnWindowPreviewMouseDown;
+            Deactivated += (_, _) => CloseColorWheelPopup();
+            LocationChanged += (_, _) => CloseColorWheelPopup();
+            SizeChanged += (_, _) => CloseColorWheelPopup();
             Closed += (_, _) =>
             {
                 StopKeycapPreviewAnimations();
                 _previewBackdrop = null;
-                _activeColorWheelCallback = null;
-                ColorWheelPopup.IsOpen = false;
+                CloseColorWheelPopup();
             };
 
             string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? "Keyviz.exe";
@@ -586,6 +590,7 @@ namespace Keyviz.Windows
             {
                 var child = VisualTreeHelper.GetChild(parent, i);
                 if (child is KeycapControl kc) kc.StopAllEffects();
+                else if (child is LiquidBridgeLayer bridge) bridge.Detach();
                 else StopPreviewControlsRecursive(child);
             }
         }
@@ -618,13 +623,15 @@ namespace Keyviz.Windows
                 : new[] { new KeyEventItem("KeyU", now), new KeyEventItem("KeyU", now), repeatedKey };
             var controls = new List<KeycapControl>(items.Length);
             var keys = new StackPanel { Orientation = Orientation.Horizontal };
+            bool dropletBridge = KeycapStreamWindow.IsDropletBridgeEnabled(cfg);
+            double previewGap = dropletBridge ? 11 : 6;
             KeycapPreviewHost.Children.Clear();
 
             foreach (var item in items)
             {
                 var keycap = new KeycapControl
                 {
-                    Margin = new Thickness(controls.Count > 0 ? 6 : 0, 0, 0, 0)
+                    Margin = new Thickness(controls.Count > 0 ? previewGap : 0, 0, 0, 0)
                 };
                 keycap.Bind(item, cfg, isPressed: item == repeatedKey, GamepadLayoutKind.Xbox, rainbowRim);
                 controls.Add(keycap);
@@ -634,9 +641,13 @@ namespace Keyviz.Windows
             var group = GlassBrushes.BuildGroupContainer(
                 keys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7));
             KeycapStreamWindow.ApplyCustomCssToGroup(group, cfg);
+            LiquidBridgeLayer? previewBridge = dropletBridge
+                ? KeycapStreamWindow.AttachLiquidBridge(group, keys, cfg)
+                : null;
             KeycapPreviewHost.Children.Add(group);
 
             KeycapPreviewHost.UpdateLayout();
+            previewBridge?.InvalidateVisual();
 
             bool anyOptical = controls.Any(c => c.NeedsOpticalBackdrop(cfg));
             if (anyOptical)
@@ -679,6 +690,7 @@ namespace Keyviz.Windows
 
             foreach (var keycap in controls)
                 keycap.PlayEffect(effect, accent, duration);
+            previewBridge?.TriggerSurfaceTension(duration, isNewJoin: true);
         }
 
         private int _previewStep;
@@ -852,7 +864,15 @@ namespace Keyviz.Windows
 
         private void OnShortcutRecorderKeyDown(object sender, KeyEventArgs e)
         {
-            if (_recordingTarget == null) return;
+            if (_recordingTarget == null)
+            {
+                if (e.Key == Key.Escape && ColorWheelPopup.IsOpen)
+                {
+                    CloseColorWheelPopup();
+                    e.Handled = true;
+                }
+                return;
+            }
             e.Handled = true;
 
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
@@ -1362,7 +1382,12 @@ namespace Keyviz.Windows
         private void WireColorWheelPickers()
         {
             ColorWheelControl.ColorChanged += (col, hex) => _activeColorWheelCallback?.Invoke(col, hex);
-            ColorWheelPopup.Closed += (_, _) => _activeColorWheelCallback = null;
+            ColorWheelControl.CloseRequested += CloseColorWheelPopup;
+            ColorWheelPopup.Closed += (_, _) =>
+            {
+                _activeColorWheelCallback = null;
+                _activeColorChip = null;
+            };
 
             AttachColorChip(KcTextColorChip, KcTextColorBox, allowAlpha: false, hex =>
             {
@@ -1437,15 +1462,59 @@ namespace Keyviz.Windows
             chip.MouseLeave += (_, _) => chip.BorderBrush = UiHelpers.GetFrozenBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF));
             chip.MouseLeftButtonDown += (_, e) =>
             {
-                OpenColorWheelFor(chip, box, allowAlpha, onColorApplied);
+                if (ColorWheelPopup.IsOpen && ReferenceEquals(_activeColorChip, chip))
+                {
+                    CloseColorWheelPopup();
+                }
+                else
+                {
+                    OpenColorWheelFor(chip, box, allowAlpha, onColorApplied);
+                }
                 e.Handled = true;
             };
+        }
+
+        private void CloseColorWheelPopup()
+        {
+            if (ColorWheelPopup != null && ColorWheelPopup.IsOpen)
+            {
+                ColorWheelPopup.IsOpen = false;
+            }
+            _activeColorWheelCallback = null;
+            _activeColorChip = null;
+        }
+
+        private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!ColorWheelPopup.IsOpen) return;
+            if (e.OriginalSource is DependencyObject dep)
+            {
+                if (IsVisualDescendantOf(dep, ColorWheelControl) ||
+                    (_activeColorChip != null && IsVisualDescendantOf(dep, _activeColorChip)))
+                {
+                    return;
+                }
+            }
+            CloseColorWheelPopup();
+        }
+
+        private static bool IsVisualDescendantOf(DependencyObject? node, DependencyObject ancestor)
+        {
+            while (node != null)
+            {
+                if (ReferenceEquals(node, ancestor)) return true;
+                node = node is Visual || node is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(node)
+                    : LogicalTreeHelper.GetParent(node);
+            }
+            return false;
         }
 
         private void OpenColorWheelFor(Border chip, TextBox box, bool allowAlpha, Action<string> onColorApplied)
         {
             var initial = UiHelpers.ParseColor(box.Text.Trim(), Color.FromRgb(0x3A, 0x86, 0xFF));
             _activeColorWheelCallback = null;
+            _activeColorChip = chip;
             ColorWheelControl.SetColor(initial, allowAlpha);
             _activeColorWheelCallback = (_, hex) =>
             {

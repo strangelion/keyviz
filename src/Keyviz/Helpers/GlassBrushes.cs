@@ -237,13 +237,16 @@ namespace Keyviz.Helpers
                 backdrop.Child = glassLayers;
             }
 
+            Panel.SetZIndex(backdrop, 0);
             layers.Children.Add(backdrop);
-            layers.Children.Add(new Border
+            var contentWrap = new Border
             {
                 Padding = kc.BackgroundEnabled ? contentPadding : new Thickness(0),
                 Margin = backdrop.BorderThickness,
                 Child = content
-            });
+            };
+            Panel.SetZIndex(contentWrap, 2);
+            layers.Children.Add(contentWrap);
             return new Border { Child = layers };
         }
 

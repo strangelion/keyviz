@@ -32,17 +32,6 @@ namespace Keyviz.Controls
         private bool _ticking;
         private long _lastRenderMs;
 
-        // Satellite droplet seeds (angle in radians, radial travel, droplet radius, detach phase)
-        private static readonly (double Angle, double Travel, double Size, double Phase)[] DropletSeeds =
-        {
-            (-2.55, 22.0, 4.4, 0.00),
-            (-0.62, 24.0, 5.0, 0.06),
-            (0.45, 19.0, 3.8, 0.12),
-            (2.42, 21.0, 4.2, 0.09),
-            (-1.55, 17.0, 3.3, 0.15),
-            (1.62, 16.5, 3.2, 0.18)
-        };
-
         private static readonly (double Angle, double Dist, double Size)[] SplashSpray =
         {
             (-2.85, 26, 2.2), (-2.15, 29, 2.7), (-1.40, 24, 2.0), (-0.70, 30, 2.8),
@@ -189,83 +178,24 @@ namespace Keyviz.Controls
 
             var membrane = BuildSmoothClosedCurve(pts);
             var rimBrush = new LinearGradientBrush(
-                KeycapLighting.Alpha(Colors.White, (byte)(215 * fade)),
-                KeycapLighting.Alpha(waterCyan, (byte)(150 * fade)),
+                KeycapLighting.Alpha(Colors.White, (byte)(210 * fade)),
+                KeycapLighting.Alpha(waterCyan, (byte)(145 * fade)),
                 new Point(0, 0), new Point(1, 1));
-            var rimPen = new Pen(rimBrush, 2.0) { LineJoin = PenLineJoin.Round };
-            var fillBrush = new SolidColorBrush(KeycapLighting.Alpha(waterCyan, (byte)(36 * fade)));
+            var rimPen = new Pen(rimBrush, 1.85) { LineJoin = PenLineJoin.Round };
+            var fillBrush = new SolidColorBrush(KeycapLighting.Alpha(waterCyan, (byte)(28 * fade)));
             dc.DrawGeometry(fillBrush, rimPen, membrane);
 
-            // 2. Satellite liquid micro-droplets with capillary meniscus necks that pinch off
-            foreach (var (ang, travel, baseSize, phase) in DropletSeeds)
-            {
-                double lt = Math.Clamp((t - phase) / (1.0 - phase), 0.0, 1.0);
-                if (lt <= 0.01 || lt >= 0.99) continue;
-
-                // Outward surge then slight surface-tension pullback
-                double distFrac = Math.Sin(Math.PI * Math.Pow(lt, 0.72));
-                double dist = distFrac * travel;
-                double dropR = baseSize * Math.Sin(Math.PI * Math.Pow(lt, 0.62));
-                if (dropR < 0.7) continue;
-
-                Point anchor = RoundedRectEdgePoint(cx, cy, rx, ry, _dropletRadius, ang);
-                Vector dir = new Vector(Math.Cos(ang), Math.Sin(ang));
-                Vector perp = new Vector(-dir.Y, dir.X);
-                Point center = anchor + dir * (dist + dropR * 0.65);
-
-                double dropAlpha = Math.Clamp(Math.Sin(Math.PI * lt) * 1.15, 0, 1);
-
-                // Draw concave capillary meniscus bridge while droplet is within pinch-off distance
-                double pinchThreshold = baseSize * 2.75;
-                if (dist < pinchThreshold)
-                {
-                    double neckStrength = 1.0 - (dist / pinchThreshold);
-                    double baseHalf = dropR * (0.95 + 0.55 * neckStrength);
-                    double waistHalf = dropR * 0.28 * neckStrength;
-                    Point mid = anchor + dir * (dist * 0.48);
-
-                    var neck = new StreamGeometry();
-                    using (var g = neck.Open())
-                    {
-                        g.BeginFigure(anchor + perp * baseHalf, true, true);
-                        g.QuadraticBezierTo(mid + perp * waistHalf, center + perp * (dropR * 0.75), true, false);
-                        g.LineTo(center - perp * (dropR * 0.75), true, false);
-                        g.QuadraticBezierTo(mid - perp * waistHalf, anchor - perp * baseHalf, true, false);
-                    }
-                    neck.Freeze();
-                    dc.DrawGeometry(
-                        new SolidColorBrush(KeycapLighting.Alpha(waterCyan, (byte)(125 * dropAlpha * neckStrength))),
-                        new Pen(new SolidColorBrush(KeycapLighting.Alpha(Colors.White, (byte)(150 * dropAlpha * neckStrength))), 0.9),
-                        neck);
-                }
-
-                // Translucent glossy water droplet with crescent specular highlight
-                var dropGrad = new RadialGradientBrush
-                {
-                    Center = new Point(0.45, 0.48),
-                    GradientOrigin = new Point(0.32, 0.28),
-                    RadiusX = 0.65,
-                    RadiusY = 0.65
-                };
-                dropGrad.GradientStops.Add(new GradientStop(KeycapLighting.Alpha(Colors.White, (byte)(220 * dropAlpha)), 0.0));
-                dropGrad.GradientStops.Add(new GradientStop(KeycapLighting.Alpha(waterLight, (byte)(155 * dropAlpha)), 0.45));
-                dropGrad.GradientStops.Add(new GradientStop(KeycapLighting.Alpha(waterCyan, (byte)(80 * dropAlpha)), 1.0));
-
-                // Elongate droplet slightly along velocity vector for realistic liquid motion
-                double stretch = 1.0 + 0.24 * Math.Max(0, 1.0 - lt * 1.8);
-                dc.PushTransform(new RotateTransform(ang * 180.0 / Math.PI, center.X, center.Y));
-                dc.DrawEllipse(
-                    dropGrad,
-                    new Pen(new SolidColorBrush(KeycapLighting.Alpha(Colors.White, (byte)(190 * dropAlpha))), 0.9),
-                    center, dropR * stretch, dropR / Math.Sqrt(stretch));
-                // Crisp specular dot
-                dc.DrawEllipse(
-                    new SolidColorBrush(KeycapLighting.Alpha(Colors.White, (byte)(240 * dropAlpha))),
-                    null,
-                    new Point(center.X - dropR * 0.28, center.Y - dropR * 0.28),
-                    dropR * 0.28, dropR * 0.20);
-                dc.Pop();
-            }
+            // 2. Subtle top-left wet specular meniscus sheen gliding along the droplet contour
+            double glintX = w * (0.22 + 0.14 * t);
+            double glintY = Math.Max(3.0, h * 0.14);
+            double glintW = Math.Clamp(w * 0.20, 6.0, 18.0);
+            double glintH = Math.Clamp(h * 0.09, 2.0, 4.5);
+            dc.DrawEllipse(
+                new SolidColorBrush(KeycapLighting.Alpha(waterLight, (byte)(150 * fade))),
+                null,
+                new Point(glintX, glintY),
+                glintW,
+                glintH);
         }
 
         private void DrawLiquidSplash(DrawingContext dc, double t)
