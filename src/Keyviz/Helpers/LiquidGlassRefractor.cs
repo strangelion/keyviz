@@ -36,6 +36,30 @@ namespace Keyviz.Helpers
         Color? Tint = null,
         double TintStrength = 0.0);
 
+    public readonly record struct MetaballKeyRect(
+        double X,
+        double Y,
+        double Width,
+        double Height,
+        double CornerRadius,
+        Color FillColor,
+        Color BorderColor);
+
+    public readonly record struct MetaballRenderOptions(
+        bool IsLiquidGlass,
+        bool IsTransparentClear,
+        bool UseRealBackdrop,
+        bool RainbowRim,
+        double RainbowPhase,
+        double Refraction,
+        double Dispersion,
+        int BlurRadius,
+        double Saturation,
+        double BorderWidth,
+        double SmoothK,
+        Color AccentColor,
+        double Opacity = 1.0);
+
     /// <summary>
     /// Pure native WPF/Win32 optical Liquid Glass refractor.
     /// Performs rounded-rect SDF meniscus normal lensing, RGB chromatic dispersion,
@@ -359,6 +383,365 @@ namespace Keyviz.Helpers
             wb.WritePixels(new Int32Rect(0, 0, width, height), output, width * 4, 0);
             wb.Freeze();
             return wb;
+        }
+
+        /// <summary>
+        /// Renders ONE continuous smooth-union (polynomial smin metaball SDF) liquid surface
+        /// fusing all keycaps in a group seamlessly with zero internal vertical borders,
+        /// continuous optical refraction + chromatic dispersion across concave liquid necks,
+        /// Fresnel specular rim lighting, and optional animated rainbow perimeter.
+        /// </summary>
+        public static BitmapSource? RenderMetaballGroup(
+            BackdropSnapshot? backdrop,
+            int backdropOffsetX,
+            int backdropOffsetY,
+            int width,
+            int height,
+            System.Collections.Generic.IReadOnlyList<MetaballKeyRect> keys,
+            MetaballRenderOptions opts)
+        {
+            if (keys == null || keys.Count == 0 || width < 6 || height < 6) return null;
+            width = Math.Min(width, 1600);
+            height = Math.Min(height, 400);
+            if ((long)width * height > 480_000) return null;
+
+            double refraction = double.IsFinite(opts.Refraction) ? Math.Clamp(opts.Refraction, 0.0, 2.5) : 1.0;
+            double dispersion = double.IsFinite(opts.Dispersion) ? Math.Clamp(opts.Dispersion, 0.0, 1.2) : 0.45;
+            int blurRadius = Math.Clamp(opts.BlurRadius, 0, 16);
+            double saturation = double.IsFinite(opts.Saturation) ? Math.Clamp(opts.Saturation, 0.5, 2.2) : 1.18;
+            double borderW = double.IsFinite(opts.BorderWidth) ? Math.Clamp(opts.BorderWidth, 0.0, 6.0) : 1.6;
+            double smoothK = double.IsFinite(opts.SmoothK) ? Math.Clamp(opts.SmoothK, 2.0, 64.0) : 32.0;
+            double masterOpacity = double.IsFinite(opts.Opacity) ? Math.Clamp(opts.Opacity, 0.05, 1.0) : 1.0;
+
+            bool hasBackdrop = opts.IsLiquidGlass && opts.UseRealBackdrop &&
+                               backdrop != null && backdrop.Pixels != null &&
+                               backdrop.Width > 0 && backdrop.Height > 0 &&
+                               backdrop.Pixels.Length >= (long)backdrop.Width * backdrop.Height * 4;
+
+            int pad = hasBackdrop ? Math.Clamp((int)Math.Ceiling(refraction * 14.0 + blurRadius + 4), 4, 28) : 0;
+            int srcW = width + pad * 2;
+            int srcH = height + pad * 2;
+            byte[]? patch = null;
+            if (hasBackdrop)
+            {
+                patch = ExtractPaddedPatch(backdrop!, backdropOffsetX - pad, backdropOffsetY - pad, srcW, srcH);
+                if (blurRadius > 0)
+                {
+                    int r1 = Math.Max(1, blurRadius);
+                    int r2 = Math.Max(1, blurRadius / 2);
+                    BoxBlurBgra(patch, srcW, srcH, r1);
+                    BoxBlurBgra(patch, srcW, srcH, r2);
+                }
+            }
+
+            // Precompute rounded-droplet parameters per keycap (plump pill-like corners ensure authentic C2 concave waists)
+            int n = keys.Count;
+            var cx = new double[n];
+            var cy = new double[n];
+            var ihw = new double[n];
+            var ihh = new double[n];
+            var rad = new double[n];
+            var fillR = new double[n];
+            var fillG = new double[n];
+            var fillB = new double[n];
+            var fillA = new double[n];
+            var rimR = new double[n];
+            var rimG = new double[n];
+            var rimB = new double[n];
+            double minKeyH = double.MaxValue;
+
+            for (int i = 0; i < n; i++)
+            {
+                var k = keys[i];
+                double kw = Math.Max(4.0, k.Width);
+                double kh = Math.Max(4.0, k.Height);
+                minKeyH = Math.Min(minKeyH, kh);
+                cx[i] = k.X + kw * 0.5;
+                cy[i] = k.Y + kh * 0.5;
+                double maxR = Math.Min(kw, kh) * 0.48;
+                double effR = Math.Clamp(Math.Max(k.CornerRadius, kh * 0.44), 4.0, Math.Max(4.0, maxR));
+                rad[i] = effR;
+                ihw[i] = Math.Max(0.5, kw * 0.5 - effR);
+                ihh[i] = Math.Max(0.5, kh * 0.5 - effR);
+                fillR[i] = k.FillColor.R;
+                fillG[i] = k.FillColor.G;
+                fillB[i] = k.FillColor.B;
+                fillA[i] = k.FillColor.A / 255.0;
+                rimR[i] = k.BorderColor.R;
+                rimG[i] = k.BorderColor.G;
+                rimB[i] = k.BorderColor.B;
+            }
+            if (!double.IsFinite(minKeyH) || minKeyH < 8) minKeyH = 44.0;
+
+            // Step 1: Evaluate smooth-union SDF + smoothly blended color field on padded (width+2) x (height+2) grid
+            int gw = width + 2;
+            int gh = height + 2;
+            var sdfGrid = new float[gw * gh];
+            var blendR = new byte[width * height];
+            var blendG = new byte[width * height];
+            var blendB = new byte[width * height];
+            var blendA = new byte[width * height];
+            var blendRimR = new byte[width * height];
+            var blendRimG = new byte[width * height];
+            var blendRimB = new byte[width * height];
+
+            for (int gy = 0; gy < gh; gy++)
+            {
+                double py = gy - 0.5; // gy=1 -> y=0.5
+                int gRow = gy * gw;
+                bool insideImgY = gy >= 1 && gy <= height;
+                int imgRow = (gy - 1) * width;
+
+                for (int gx = 0; gx < gw; gx++)
+                {
+                    double px = gx - 0.5;
+
+                    // Key 0 base
+                    double d = RoundedRectSdf(px - cx[0], py - cy[0], ihw[0], ihh[0], rad[0]);
+                    double cr = fillR[0], cg = fillG[0], cb = fillB[0], ca = fillA[0];
+                    double br = rimR[0], bg = rimG[0], bb = rimB[0];
+
+                    for (int i = 1; i < n; i++)
+                    {
+                        double di = RoundedRectSdf(px - cx[i], py - cy[i], ihw[i], ihh[i], rad[i]);
+                        // Polynomial smooth-minimum (C1/C2 smooth metaball union)
+                        double h = Math.Clamp(0.5 + 0.5 * (di - d) / smoothK, 0.0, 1.0);
+                        d = di * (1.0 - h) + d * h - smoothK * h * (1.0 - h);
+
+                        if (insideImgY && gx >= 1 && gx <= width)
+                        {
+                            double inv = 1.0 - h;
+                            cr = cr * h + fillR[i] * inv;
+                            cg = cg * h + fillG[i] * inv;
+                            cb = cb * h + fillB[i] * inv;
+                            ca = ca * h + fillA[i] * inv;
+                            br = br * h + rimR[i] * inv;
+                            bg = bg * h + rimG[i] * inv;
+                            bb = bb * h + rimB[i] * inv;
+                        }
+                    }
+
+                    sdfGrid[gRow + gx] = (float)d;
+                    if (insideImgY && gx >= 1 && gx <= width)
+                    {
+                        int pIdx = imgRow + (gx - 1);
+                        blendR[pIdx] = ClampByte(cr);
+                        blendG[pIdx] = ClampByte(cg);
+                        blendB[pIdx] = ClampByte(cb);
+                        blendA[pIdx] = ClampByte(ca * 255.0);
+                        blendRimR[pIdx] = ClampByte(br);
+                        blendRimG[pIdx] = ClampByte(bg);
+                        blendRimB[pIdx] = ClampByte(bb);
+                    }
+                }
+            }
+
+            // Step 2: Shade unified metaball surface using exact central-difference C2 normals
+            byte[] output = new byte[width * height * 4];
+            double bezel = Math.Clamp(minKeyH * 0.36, 8.0, 24.0);
+            double maxBend = 11.5 * refraction;
+            double dispScale = dispersion * 0.42;
+            double rimThickness = opts.RainbowRim ? Math.Max(borderW, 2.0) : borderW;
+            double groupCx = width * 0.5;
+            double groupCy = height * 0.5;
+
+            for (int y = 0; y < height; y++)
+            {
+                int gRow = (y + 1) * gw;
+                int pRow = y * width;
+                int outRow = y * width * 4;
+
+                for (int x = 0; x < width; x++)
+                {
+                    int gIdx = gRow + (x + 1);
+                    double sdf = sdfGrid[gIdx];
+                    if (sdf > 0.75) continue;
+
+                    double edgeAlpha = sdf > -0.75 ? Math.Clamp((0.75 - sdf) / 1.5, 0.0, 1.0) : 1.0;
+                    double depth = Math.Max(0.0, -sdf);
+
+                    // Exact smooth outward unit normal from SDF gradient
+                    double gxGrad = sdfGrid[gIdx + 1] - sdfGrid[gIdx - 1];
+                    double gyGrad = sdfGrid[gIdx + gw] - sdfGrid[gIdx - gw];
+                    double gLen = Math.Sqrt(gxGrad * gxGrad + gyGrad * gyGrad);
+                    double nx = gLen > 1e-5 ? gxGrad / gLen : 0.0;
+                    double ny = gLen > 1e-5 ? gyGrad / gLen : 0.0;
+
+                    int pIdx = pRow + x;
+                    double rVal, gVal, bVal, outAlpha;
+
+                    double edgeT = Math.Clamp(depth / bezel, 0.0, 1.0);
+                    double rimBand = 1.0 - edgeT;
+                    double topLeftDot = Math.Max(0.0, -(nx * 0.62 + ny * 0.78));
+                    double botRightDot = Math.Max(0.0, nx * 0.56 + ny * 0.83);
+
+                    if (opts.IsLiquidGlass)
+                    {
+                        if (hasBackdrop && patch != null)
+                        {
+                            double bend = Math.Pow(rimBand, 1.65) * maxBend;
+                            double dispX = -nx * bend;
+                            double dispY = -ny * bend;
+                            double baseX = x + pad;
+                            double baseY = y + pad;
+
+                            if (dispScale > 0.005 && (Math.Abs(dispX) > 0.05 || Math.Abs(dispY) > 0.05))
+                            {
+                                rVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX * (1.0 + dispScale), baseY + dispY * (1.0 + dispScale), 2);
+                                gVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX, baseY + dispY, 1);
+                                bVal = SampleChannelBilinear(patch, srcW, srcH, baseX + dispX * (1.0 - dispScale), baseY + dispY * (1.0 - dispScale), 0);
+                            }
+                            else
+                            {
+                                SampleRgbBilinear(patch, srcW, srcH, baseX + dispX, baseY + dispY, out rVal, out gVal, out bVal);
+                            }
+
+                            if (Math.Abs(saturation - 1.0) > 0.01)
+                            {
+                                double luma = 0.299 * rVal + 0.587 * gVal + 0.114 * bVal;
+                                rVal = luma + (rVal - luma) * saturation;
+                                gVal = luma + (gVal - luma) * saturation;
+                                bVal = luma + (bVal - luma) * saturation;
+                            }
+
+                            // Subtle cyan/white crystal glass body wash + top-left specular + bottom-right caustic + Fresnel
+                            double spec = Math.Pow(topLeftDot, 2.2) * rimBand * rimBand * 98.0;
+                            double caustic = Math.Pow(botRightDot, 2.4) * rimBand * rimBand * 56.0;
+                            double fresnel = Math.Pow(1.0 - Math.Clamp(depth / (bezel * 0.52), 0.0, 1.0), 2.2) * 50.0;
+                            double topSheen = Math.Max(0.0, 1.0 - (y / (double)Math.Max(1, height)) * 2.1) * 16.0;
+
+                            rVal += spec + caustic * 0.58 + fresnel + topSheen;
+                            gVal += spec + caustic * 0.92 + fresnel + topSheen;
+                            bVal += spec * 1.04 + caustic * 1.15 + fresnel * 1.08 + topSheen * 1.05;
+                            outAlpha = edgeAlpha * 0.95;
+                        }
+                        else
+                        {
+                            // Translucent liquid glass without real backdrop
+                            double spec = Math.Pow(topLeftDot, 2.0) * rimBand * rimBand * 165.0;
+                            double caustic = Math.Pow(botRightDot, 2.2) * rimBand * rimBand * 110.0;
+                            double fresnel = Math.Pow(rimBand, 2.0) * 95.0;
+                            rVal = 58 + spec + caustic * 0.55 + fresnel * 0.85;
+                            gVal = 110 + spec + caustic * 0.92 + fresnel * 0.95;
+                            bVal = 155 + spec + caustic * 1.12 + fresnel;
+                            outAlpha = edgeAlpha * Math.Clamp(0.22 + rimBand * 0.45, 0.22, 0.78);
+                        }
+                    }
+                    else if (opts.IsTransparentClear)
+                    {
+                        rVal = 235;
+                        gVal = 248;
+                        bVal = 255;
+                        outAlpha = edgeAlpha * (rimThickness > 0.2 && depth <= rimThickness + 0.8 ? 0.92 : 0.04);
+                    }
+                    else
+                    {
+                        // Smoothly blended per-keycap colors across the fused metaball liquid neck
+                        rVal = blendR[pIdx];
+                        gVal = blendG[pIdx];
+                        bVal = blendB[pIdx];
+                        double baseA = Math.Max(0.35, blendA[pIdx] / 255.0);
+
+                        // Glossy liquid dome specular highlight & subtle lower curvature shading
+                        double spec = Math.Pow(topLeftDot, 2.2) * rimBand * rimBand * 78.0;
+                        double topSheen = Math.Max(0.0, 1.0 - (y / (double)Math.Max(1, height)) * 2.3) * 24.0;
+                        double botShade = Math.Pow(botRightDot, 2.0) * rimBand * 22.0;
+
+                        rVal = rVal + spec + topSheen - botShade;
+                        gVal = gVal + spec + topSheen - botShade;
+                        bVal = bVal + spec + topSheen - botShade;
+                        outAlpha = edgeAlpha * baseA;
+                    }
+
+                    // Smooth continuous outer border around the ENTIRE fused metaball perimeter (zero internal vertical walls!)
+                    if (rimThickness > 0.2 && depth < rimThickness + 0.85)
+                    {
+                        double rimCov = depth <= rimThickness - 0.35
+                            ? 1.0
+                            : Math.Clamp((rimThickness + 0.85 - depth) / 1.2, 0.0, 1.0);
+
+                        double rr, rg, rb;
+                        if (opts.RainbowRim)
+                        {
+                            double u = (x / (double)Math.Max(1, width)) * 0.85 + (y / (double)Math.Max(1, height)) * 0.25 + opts.RainbowPhase;
+                            SampleRainbowStop(u, out rr, out rg, out rb);
+                        }
+                        else if (opts.IsLiquidGlass)
+                        {
+                            // Crisp crystal liquid-glass specular rim
+                            double specBoost = Math.Max(0.25, topLeftDot * 0.85 + botRightDot * 0.65);
+                            rr = 175 + 80 * specBoost;
+                            rg = 215 + 40 * specBoost;
+                            rb = 245 + 10 * specBoost;
+                        }
+                        else
+                        {
+                            rr = blendRimR[pIdx];
+                            rg = blendRimG[pIdx];
+                            rb = blendRimB[pIdx];
+                        }
+
+                        double blendW = rimCov * (opts.IsLiquidGlass && !opts.RainbowRim ? 0.72 : 0.92);
+                        rVal = rVal * (1.0 - blendW) + rr * blendW;
+                        gVal = gVal * (1.0 - blendW) + rg * blendW;
+                        bVal = bVal * (1.0 - blendW) + rb * blendW;
+                        outAlpha = Math.Max(outAlpha, edgeAlpha * blendW);
+                    }
+
+                    // Keep unused locals quiet
+                    _ = groupCx;
+                    _ = groupCy;
+
+                    double a = Math.Clamp(outAlpha * masterOpacity, 0.0, 1.0);
+                    int idx = outRow + x * 4;
+                    output[idx + 0] = ClampByte(bVal * a);
+                    output[idx + 1] = ClampByte(gVal * a);
+                    output[idx + 2] = ClampByte(rVal * a);
+                    output[idx + 3] = ClampByte(a * 255.0);
+                }
+            }
+
+            var wb = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
+            wb.WritePixels(new Int32Rect(0, 0, width, height), output, width * 4, 0);
+            wb.Freeze();
+            return wb;
+        }
+
+        private static double RoundedRectSdf(double px, double py, double innerHalfW, double innerHalfH, double radius)
+        {
+            double qx = Math.Abs(px) - innerHalfW;
+            double qy = Math.Abs(py) - innerHalfH;
+            double ox = qx > 0 ? qx : 0;
+            double oy = qy > 0 ? qy : 0;
+            double outLen = Math.Sqrt(ox * ox + oy * oy);
+            double inMax = Math.Max(qx, qy);
+            return outLen + (inMax < 0 ? inMax : 0) - radius;
+        }
+
+        private static void SampleRainbowStop(double t, out double r, out double g, out double b)
+        {
+            // Seamless cyclic 4-stop rainbow matching GlassBrushes.CreateAnimatedRainbowRimBrush
+            double u = t - Math.Floor(t);
+            double s = u * 4.0;
+            int idx = (int)s % 4;
+            double f = s - Math.Floor(s);
+            (double R, double G, double B) c0 = idx switch
+            {
+                0 => (0x38, 0xBD, 0xF8),
+                1 => (0x81, 0x8C, 0xF8),
+                2 => (0xF4, 0x72, 0xB6),
+                _ => (0x34, 0xD3, 0x99)
+            };
+            (double R, double G, double B) c1 = idx switch
+            {
+                0 => (0x81, 0x8C, 0xF8),
+                1 => (0xF4, 0x72, 0xB6),
+                2 => (0x34, 0xD3, 0x99),
+                _ => (0x38, 0xBD, 0xF8)
+            };
+            r = c0.R + (c1.R - c0.R) * f;
+            g = c0.G + (c1.G - c0.G) * f;
+            b = c0.B + (c1.B - c0.B) * f;
         }
 
         private static byte[] ExtractPaddedPatch(BackdropSnapshot src, int startX, int startY, int w, int h)

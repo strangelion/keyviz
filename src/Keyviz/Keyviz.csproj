@@ -14,7 +14,7 @@
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <AssemblyName>Keyviz</AssemblyName>
     <RootNamespace>Keyviz</RootNamespace>
-    <Version>2.2.10</Version>
+    <Version>2.2.11</Version>
     <Product>Keyviz Native</Product>
     <Description>Native Windows C# WPF keystroke, mouse, and gamepad visualizer (based on mulaRahul/keyviz).</Description>
   </PropertyGroup>

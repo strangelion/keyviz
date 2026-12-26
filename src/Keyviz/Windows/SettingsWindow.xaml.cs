@@ -613,7 +613,8 @@ namespace Keyviz.Windows
             string effect = cfg.Appearance.KeycapEffect?.ToLowerInvariant() ?? "none";
             int duration = cfg.Appearance.AnimationDurationMs;
             var accent = GlassBrushes.KeycapAccent(cfg.Keycap);
-            var rainbowRim = effect.Split(',').Contains("rainbow-rim") ? GlassBrushes.CreateAnimatedRainbowRimBrush() : null;
+            bool dropletBridge = KeycapStreamWindow.IsDropletBridgeEnabled(cfg);
+            var rainbowRim = !dropletBridge && effect.Split(',').Contains("rainbow-rim") ? GlassBrushes.CreateAnimatedRainbowRimBrush() : null;
             _previewRainbowRim = rainbowRim;
             long now = Environment.TickCount64;
             var repeatedKey = new KeyEventItem(cfg.Keycap.ShowPressCount ? "KeyK" : "KeyU", now);
@@ -623,7 +624,6 @@ namespace Keyviz.Windows
                 : new[] { new KeyEventItem("KeyU", now), new KeyEventItem("KeyU", now), repeatedKey };
             var controls = new List<KeycapControl>(items.Length);
             var keys = new StackPanel { Orientation = Orientation.Horizontal };
-            bool dropletBridge = KeycapStreamWindow.IsDropletBridgeEnabled(cfg);
             double previewGap = dropletBridge ? 11 : 6;
             KeycapPreviewHost.Children.Clear();
 
@@ -633,6 +633,7 @@ namespace Keyviz.Windows
                 {
                     Margin = new Thickness(controls.Count > 0 ? previewGap : 0, 0, 0, 0)
                 };
+                keycap.SetMetaballFused(dropletBridge);
                 keycap.Bind(item, cfg, isPressed: item == repeatedKey, GamepadLayoutKind.Xbox, rainbowRim);
                 controls.Add(keycap);
                 keys.Children.Add(keycap);
@@ -642,12 +643,11 @@ namespace Keyviz.Windows
                 keys, cfg.Keycap, accent, new Thickness(10, 7, 10, 7));
             KeycapStreamWindow.ApplyCustomCssToGroup(group, cfg);
             LiquidBridgeLayer? previewBridge = dropletBridge
-                ? KeycapStreamWindow.AttachLiquidBridge(group, keys, cfg)
+                ? KeycapStreamWindow.AttachLiquidBridge(group, keys, cfg, animateRainbow: true)
                 : null;
             KeycapPreviewHost.Children.Add(group);
 
             KeycapPreviewHost.UpdateLayout();
-            previewBridge?.InvalidateVisual();
 
             bool anyOptical = controls.Any(c => c.NeedsOpticalBackdrop(cfg));
             if (anyOptical)
@@ -659,22 +659,35 @@ namespace Keyviz.Windows
                     _previewBackdrop = LiquidGlassRefractor.RenderPreviewBackdrop(stageW, stageH);
                 }
 
-                // Place each preview keycap's sample window horizontally across the colorful backdrop stage
-                int totalW = controls.Sum(c => Math.Max(40, (int)Math.Ceiling(c.ActualWidth > 4 ? c.ActualWidth : c.DesiredSize.Width))) + (controls.Count - 1) * 6;
-                int cursorX = Math.Max(8, (stageW - totalW) / 2);
-                foreach (var keycap in controls)
+                if (previewBridge != null)
                 {
-                    int kw = Math.Max(40, (int)Math.Ceiling(keycap.ActualWidth > 4 ? keycap.ActualWidth : keycap.DesiredSize.Width));
-                    int kh = Math.Max(34, (int)Math.Ceiling(keycap.ActualHeight > 4 ? keycap.ActualHeight : keycap.DesiredSize.Height));
-                    int oy = Math.Max(8, (stageH - kh) / 2);
-                    keycap.ApplyLiquidBackdrop(_previewBackdrop, cursorX, oy, kw, kh, cfg);
-                    cursorX += kw + 6;
+                    int groupW = Math.Max(120, (int)Math.Ceiling(group.ActualWidth > 4 ? group.ActualWidth : group.DesiredSize.Width));
+                    int groupH = Math.Max(40, (int)Math.Ceiling(group.ActualHeight > 4 ? group.ActualHeight : group.DesiredSize.Height));
+                    int ox = Math.Max(8, (stageW - groupW) / 2);
+                    int oy = Math.Max(8, (stageH - groupH) / 2);
+                    previewBridge.SetBackdrop(_previewBackdrop, ox, oy, 1.0, 1.0);
+                }
+                else
+                {
+                    // Place each preview keycap's sample window horizontally across the colorful backdrop stage
+                    int totalW = controls.Sum(c => Math.Max(40, (int)Math.Ceiling(c.ActualWidth > 4 ? c.ActualWidth : c.DesiredSize.Width))) + (controls.Count - 1) * 6;
+                    int cursorX = Math.Max(8, (stageW - totalW) / 2);
+                    foreach (var keycap in controls)
+                    {
+                        int kw = Math.Max(40, (int)Math.Ceiling(keycap.ActualWidth > 4 ? keycap.ActualWidth : keycap.DesiredSize.Width));
+                        int kh = Math.Max(34, (int)Math.Ceiling(keycap.ActualHeight > 4 ? keycap.ActualHeight : keycap.DesiredSize.Height));
+                        int oy = Math.Max(8, (stageH - kh) / 2);
+                        keycap.ApplyLiquidBackdrop(_previewBackdrop, cursorX, oy, kw, kh, cfg);
+                        cursorX += kw + 6;
+                    }
                 }
             }
             else
             {
                 _previewBackdrop = null;
+                previewBridge?.SetBackdrop(null, 0, 0, 1.0, 1.0);
             }
+            previewBridge?.InvalidateVisual();
 
             if (!animate) return;
 

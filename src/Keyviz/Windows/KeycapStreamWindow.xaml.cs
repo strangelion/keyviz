@@ -320,7 +320,7 @@ namespace Keyviz.Windows
                         existing.Keys.RemoveAt(lastIdx);
                     }
 
-                    existing.LiquidBridge?.Configure(cfg, dropletBridge);
+                    existing.LiquidBridge?.Configure(cfg, dropletBridge, animateRainbow: !includeEditBarHeight);
                     bool anyNewKeyJoined = false;
                     bool anyKeyPulsed = false;
 
@@ -337,7 +337,8 @@ namespace Keyviz.Windows
 
                             prev.Control.Visibility = Visibility.Visible;
                             prev.Control.Margin = new Thickness(ki > 0 ? keyGap : 0, 0, 0, 0);
-                            prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout, existing.RainbowRim);
+                            prev.Control.SetMetaballFused(dropletBridge);
+                            prev.Control.Bind(keyItem, cfg, isPressed, activeGamepadLayout, dropletBridge ? null : existing.RainbowRim);
                             existing.Keys[ki] = (keyItem.Name, keyItem.PressedCount, prev.Control);
 
                             if (playKeyEffect && isLatestGroup && (countIncreased || !sameKey))
@@ -354,7 +355,8 @@ namespace Keyviz.Windows
                             {
                                 Margin = new Thickness(ki > 0 ? keyGap : 0, 0, 0, 0)
                             };
-                            keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout, existing.RainbowRim);
+                            keycap.SetMetaballFused(dropletBridge);
+                            keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout, dropletBridge ? null : existing.RainbowRim);
                             existing.Panel.Children.Add(keycap);
                             existing.Keys.Add((keyItem.Name, keyItem.PressedCount, keycap));
 
@@ -385,7 +387,7 @@ namespace Keyviz.Windows
                         Orientation = Orientation.Horizontal,
                         HorizontalAlignment = hAlign
                     };
-                    var rainbowRim = effectKind.Split(',').Contains("rainbow-rim")
+                    var rainbowRim = !dropletBridge && effectKind.Split(',').Contains("rainbow-rim")
                         ? GlassBrushes.CreateAnimatedRainbowRimBrush(animate: !includeEditBarHeight)
                         : null;
                     var keyEntries = new List<(string KeyName, int LastCount, KeycapControl Control)>(group.Keys.Count);
@@ -398,6 +400,7 @@ namespace Keyviz.Windows
                         {
                             Margin = new Thickness(ki > 0 ? keyGap : 0, 0, 0, 0)
                         };
+                        keycap.SetMetaballFused(dropletBridge);
                         keycap.Bind(keyItem, cfg, isPressed, activeGamepadLayout, rainbowRim);
                         panel.Children.Add(keycap);
                         keyEntries.Add((keyItem.Name, keyItem.PressedCount, keycap));
@@ -423,7 +426,7 @@ namespace Keyviz.Windows
                     LiquidBridgeLayer? liquidBridge = null;
                     if (dropletBridge)
                     {
-                        liquidBridge = AttachLiquidBridge(groupBorder, panel, cfg);
+                        liquidBridge = AttachLiquidBridge(groupBorder, panel, cfg, animateRainbow: !includeEditBarHeight);
                         if (isLatestGroup && group.Keys.Count >= 2)
                         {
                             var br = liquidBridge;
@@ -723,6 +726,19 @@ namespace Keyviz.Windows
             if (_cachedBackdrop == null || !double.IsFinite(dpiX) || dpiX <= 0 || !double.IsFinite(dpiY) || dpiY <= 0) return;
             foreach (var entry in _activeVisuals.Values)
             {
+                if (entry.LiquidBridge != null && entry.LiquidBridge.IsBridgeEnabled)
+                {
+                    try
+                    {
+                        var pos = entry.LiquidBridge.TranslatePoint(new Point(0, 0), this);
+                        int ox = (int)Math.Round(pos.X * dpiX) + (_lastWindowScreenX - _cachedBackdrop.ScreenLeft);
+                        int oy = (int)Math.Round(pos.Y * dpiY) + (_lastWindowScreenY - _cachedBackdrop.ScreenTop);
+                        entry.LiquidBridge.SetBackdrop(_cachedBackdrop, ox, oy, dpiX, dpiY);
+                    }
+                    catch { }
+                    continue;
+                }
+
                 foreach (var (_, _, ctrl) in entry.Keys)
                 {
                     if (ctrl.Visibility != Visibility.Visible || ctrl.ActualWidth < 4 || ctrl.ActualHeight < 4) continue;
@@ -752,11 +768,11 @@ namespace Keyviz.Windows
             return false;
         }
 
-        internal static LiquidBridgeLayer AttachLiquidBridge(Border groupRoot, StackPanel keysPanel, AppConfig cfg)
+        internal static LiquidBridgeLayer AttachLiquidBridge(Border groupRoot, StackPanel keysPanel, AppConfig cfg, bool animateRainbow = true)
         {
             var bridge = new LiquidBridgeLayer();
             bridge.Attach(keysPanel);
-            bridge.Configure(cfg, enabled: true);
+            bridge.Configure(cfg, enabled: true, animateRainbow: animateRainbow);
             if (groupRoot.Child is Grid layers)
             {
                 Panel.SetZIndex(bridge, 1);

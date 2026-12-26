@@ -2228,6 +2228,37 @@ namespace Keyviz.Tests
                             method.Invoke(bridge, new object[] { dc });
                         }
                         Assert(bridge.ConnectedPairCount == 2, $"Expected 2 liquid bridges connecting 3 adjacent keys, got {bridge.ConnectedPairCount}");
+                        Assert(bridge.HasRenderedSurface, "LiquidBridgeLayer must render unified smooth-min metaball bitmap");
+
+                        var panel = (StackPanel)((Border)layers.Children[1]).Child;
+                        foreach (KeycapControl kc in panel.Children)
+                        {
+                            Assert(kc.IsMetaballFused, "Each keycap in droplet group must be metaball-fused (no internal vertical borders)");
+                            Assert(((Border)kc.FindName("OuterShell")).BorderBrush == Brushes.Transparent,
+                                "Fused keycaps must not draw individual vertical border walls across the liquid neck");
+                        }
+
+                        // Verify unified metaball SDF fuses the gap center smoothly while pinching top/bottom corners
+                        var previewBd = LiquidGlassRefractor.RenderPreviewBackdrop(260, 80);
+                        var metaballKeys = new[]
+                        {
+                            new MetaballKeyRect(10, 12, 70, 52, 12, Colors.White, Colors.Cyan),
+                            new MetaballKeyRect(91, 12, 54, 52, 12, Colors.White, Colors.Cyan) // 11px gap
+                        };
+                        var fusedBmp = LiquidGlassRefractor.RenderMetaballGroup(
+                            previewBd, 0, 0, 160, 76, metaballKeys,
+                            new MetaballRenderOptions(
+                                IsLiquidGlass: true, IsTransparentClear: false, UseRealBackdrop: true,
+                                RainbowRim: true, RainbowPhase: 0.2, Refraction: 1.0, Dispersion: 0.45,
+                                BlurRadius: 4, Saturation: 1.18, BorderWidth: 2.0, SmoothK: 34.0,
+                                AccentColor: Colors.Cyan));
+                        Assert(fusedBmp != null, "RenderMetaballGroup must produce unified fused bitmap");
+                        byte[] px = new byte[160 * 76 * 4];
+                        fusedBmp!.CopyPixels(px, 160 * 4, 0);
+                        int gapCenterAlpha = px[(38 * 160 + 85) * 4 + 3];
+                        int gapTopCornerAlpha = px[(12 * 160 + 85) * 4 + 3];
+                        Assert(gapCenterAlpha > 200, $"Center of 11px gap must be smoothly fused liquid, got alpha={gapCenterAlpha}");
+                        Assert(gapTopCornerAlpha < 30, $"Top of 11px gap must pinch inward as concave liquid waist, got alpha={gapTopCornerAlpha}");
 
                         bridge.Detach();
                         Assert(!bridge.IsAnimating && !bridge.IsBridgeEnabled, "Detach must cleanly stop animation and disable bridge");

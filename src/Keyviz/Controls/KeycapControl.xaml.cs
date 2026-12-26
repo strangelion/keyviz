@@ -18,6 +18,7 @@ namespace Keyviz.Controls
         private Color _surfacePrimaryColor = Colors.White;
         private Color _surfaceBorderColor = Color.FromRgb(0x1A, 0x1A, 0x1A);
         private bool _lastIsGamepad;
+        private bool _metaballFused;
         private string? _cssAnimationEffect;
         private int? _cssAnimationDurationMs;
         private KeycapCssProperties? _lastCssProps;
@@ -26,6 +27,7 @@ namespace Keyviz.Controls
 
         public bool HasVectorIcon => IconBox.Visibility == Visibility.Visible && IconBox.Child != null;
         public bool HasRefractedBackdrop => LiquidBackdropLayer.Visibility == Visibility.Visible && LiquidBackdropLayer.Background is ImageBrush;
+        public bool IsMetaballFused => _metaballFused;
         public FrameworkElement ShellElement => OuterShell;
         public Color SurfacePrimaryColor => _surfacePrimaryColor;
         public Color SurfaceBorderColor => _surfaceBorderColor;
@@ -559,8 +561,39 @@ namespace Keyviz.Controls
                 _surfaceBorderColor = ExtractSampleColor(OuterShell.BorderBrush, _surfaceBorderColor);
             }
 
+            if (_metaballFused)
+            {
+                ApplyMetaballFusedVisuals();
+            }
+
             _hasBoundOnce = true;
             _lastIsPressed = isPressed;
+        }
+
+        /// <summary>
+        /// When part of a unified smooth-union metaball group (droplet mode), hides this keycap's
+        /// individual rectangular shell/border so LiquidBridgeLayer renders one continuous seamless
+        /// fused silhouette with zero internal vertical dividing walls.
+        /// </summary>
+        public void SetMetaballFused(bool fused)
+        {
+            _metaballFused = fused;
+            if (fused)
+            {
+                ApplyMetaballFusedVisuals();
+            }
+        }
+
+        private void ApplyMetaballFusedVisuals()
+        {
+            OuterShell.Background = Brushes.Transparent;
+            OuterShell.BorderBrush = Brushes.Transparent;
+            InnerFace.Background = Brushes.Transparent;
+            InnerFace.BorderBrush = Brushes.Transparent;
+            GlassGrainLayer.Visibility = Visibility.Collapsed;
+            GlassSheen.Visibility = Visibility.Collapsed;
+            CssShadowHalo.Visibility = Visibility.Collapsed;
+            ClearLiquidBackdrop();
         }
 
         private static Color ExtractSampleColor(Brush? brush, Color fallback) => brush switch
@@ -664,16 +697,19 @@ namespace Keyviz.Controls
 
         public void PlayDroplet(Color accentColor, int durationMs, bool wobbleBody = true)
         {
-            double radius = Math.Max(6, OuterShell.CornerRadius.TopLeft);
-            DropletLayer.PlayDroplet(accentColor, radius, durationMs);
+            if (!_metaballFused)
+            {
+                double radius = Math.Max(6, OuterShell.CornerRadius.TopLeft);
+                DropletLayer.PlayDroplet(accentColor, radius, durationMs);
+            }
             if (wobbleBody)
             {
                 // Gentle surface-tension capillary breathing wobble
                 var dur = TimeSpan.FromMilliseconds(Math.Clamp(durationMs + 300, 420, 820));
                 PulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, Envelope(dur,
-                    (0.00, 1.00), (0.14, 1.08), (0.34, 0.96), (0.56, 1.03), (0.78, 0.99), (1.00, 1.00)));
+                    (0.00, 1.00), (0.14, 1.06), (0.34, 0.97), (0.56, 1.02), (0.78, 0.99), (1.00, 1.00)));
                 PulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, Envelope(dur,
-                    (0.00, 1.00), (0.14, 0.93), (0.34, 1.05), (0.56, 0.975), (0.78, 1.01), (1.00, 1.00)));
+                    (0.00, 1.00), (0.14, 0.95), (0.34, 1.04), (0.56, 0.985), (0.78, 1.01), (1.00, 1.00)));
             }
         }
 
