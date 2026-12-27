@@ -358,13 +358,17 @@ namespace Keyviz.Windows
             SelectComboTag(KcStyleCombo, cfg.Appearance.KeycapStyle);
             KcTransparentFillCheck.IsChecked = cfg.Keycap.TransparentFill;
             SelectComboTag(KcTransparentMaterialCombo, cfg.Keycap.TransparentMaterial);
+            SelectComboTag(KcLiquidGlassVariantCombo, KeycapLighting.NormalizeLiquidVariant(cfg.Keycap.LiquidGlassVariant));
             KcLiquidRealBackdropCheck.IsChecked = cfg.Keycap.LiquidRealBackdrop;
+            KcLiquidLiveBackdropCheck.IsChecked = cfg.Keycap.LiquidLiveBackdrop;
             KcLiquidRefractionSlider.Value = Math.Clamp(cfg.Keycap.LiquidRefraction, 0.0, 2.0);
             KcLiquidRefractionVal.Text = $"{cfg.Keycap.LiquidRefraction:F2}";
             KcLiquidDispersionSlider.Value = Math.Clamp(cfg.Keycap.LiquidDispersion, 0.0, 1.0);
             KcLiquidDispersionVal.Text = $"{Math.Round(cfg.Keycap.LiquidDispersion * 100)}%";
             KcLiquidBlurSlider.Value = Math.Clamp(cfg.Keycap.LiquidBlurRadius, 0, 14);
             KcLiquidBlurVal.Text = $"{cfg.Keycap.LiquidBlurRadius}px";
+            KcKeySpacingSlider.Value = Math.Clamp(cfg.Keycap.KeySpacing, 2, 24);
+            KcKeySpacingVal.Text = $"{Math.Round(cfg.Keycap.KeySpacing)}px";
             KcCustomCssEnabledCheck.IsChecked = cfg.Keycap.CustomCssEnabled;
             KcCustomCssBox.Text = cfg.Keycap.CustomCss ?? string.Empty;
             UpdateCustomCssStatus(cfg.Keycap.CustomCssEnabled, cfg.Keycap.CustomCss);
@@ -628,7 +632,7 @@ namespace Keyviz.Windows
                 : new[] { new KeyEventItem("KeyU", now), new KeyEventItem("KeyU", now), repeatedKey };
             var controls = new List<KeycapControl>(items.Length);
             var keys = new StackPanel { Orientation = Orientation.Horizontal };
-            double previewGap = dropletBridge ? 11 : 6;
+            double previewGap = KeycapStreamWindow.ResolveKeySpacing(cfg.Keycap, dropletBridge);
             KeycapPreviewHost.Children.Clear();
 
             foreach (var item in items)
@@ -674,7 +678,8 @@ namespace Keyviz.Windows
                 else
                 {
                     // Place each preview keycap's sample window horizontally across the colorful backdrop stage
-                    int totalW = controls.Sum(c => Math.Max(40, (int)Math.Ceiling(c.ActualWidth > 4 ? c.ActualWidth : c.DesiredSize.Width))) + (controls.Count - 1) * 6;
+                    int gapPx = (int)Math.Round(previewGap);
+                    int totalW = controls.Sum(c => Math.Max(40, (int)Math.Ceiling(c.ActualWidth > 4 ? c.ActualWidth : c.DesiredSize.Width))) + (controls.Count - 1) * gapPx;
                     int cursorX = Math.Max(8, (stageW - totalW) / 2);
                     foreach (var keycap in controls)
                     {
@@ -682,7 +687,7 @@ namespace Keyviz.Windows
                         int kh = Math.Max(34, (int)Math.Ceiling(keycap.ActualHeight > 4 ? keycap.ActualHeight : keycap.DesiredSize.Height));
                         int oy = Math.Max(8, (stageH - kh) / 2);
                         keycap.ApplyLiquidBackdrop(_previewBackdrop, cursorX, oy, kw, kh, cfg);
-                        cursorX += kw + 6;
+                        cursorX += kw + gapPx;
                     }
                 }
             }
@@ -1316,6 +1321,7 @@ namespace Keyviz.Windows
                 c.Keycap.TransparentFill = KcTransparentFillCheck.IsChecked == true;
                 c.Keycap.TransparentMaterial = GetComboTag(KcTransparentMaterialCombo, "clear");
                 c.Keycap.LiquidRealBackdrop = KcLiquidRealBackdropCheck.IsChecked == true;
+                c.Keycap.LiquidLiveBackdrop = KcLiquidLiveBackdropCheck.IsChecked == true;
                 c.Keycap.BorderEnabled = KcBorderEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundEnabled = KcBgEnabledCheck.IsChecked == true;
                 c.Keycap.BackgroundStyle = GetComboTag(KcBgStyleCombo, "solid");
@@ -1343,11 +1349,38 @@ namespace Keyviz.Windows
             RenderKeycapPreview();
         }
 
+        private void KeycapLiquidVariant_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || _configService == null || KcLiquidGlassVariantCombo == null) return;
+            string variant = KeycapLighting.NormalizeLiquidVariant(GetComboTag(KcLiquidGlassVariantCombo, "regular"));
+            var (defBlur, defDisp, defRefr) = KeycapLighting.GetLiquidVariantDefaults(variant);
+
+            bool prev = _loading;
+            _loading = true;
+            KcLiquidBlurSlider.Value = defBlur;
+            KcLiquidBlurVal.Text = $"{defBlur}px";
+            KcLiquidDispersionSlider.Value = defDisp;
+            KcLiquidDispersionVal.Text = $"{Math.Round(defDisp * 100)}%";
+            KcLiquidRefractionSlider.Value = defRefr;
+            KcLiquidRefractionVal.Text = $"{defRefr:F2}";
+            _loading = prev;
+
+            _configService.Update(c =>
+            {
+                c.Keycap.LiquidGlassVariant = variant;
+                c.Keycap.LiquidBlurRadius = defBlur;
+                c.Keycap.LiquidDispersion = defDisp;
+                c.Keycap.LiquidRefraction = defRefr;
+            });
+            RenderKeycapPreview();
+        }
+
         private void UpdateKeycapFillControls(bool transparent)
         {
             KcTransparentMaterialCombo.IsEnabled = transparent;
             bool showLiquidOpts = transparent && string.Equals(GetComboTag(KcTransparentMaterialCombo, "clear"), "liquid-glass", StringComparison.OrdinalIgnoreCase);
             KcLiquidGlassPanel.Visibility = showLiquidOpts ? Visibility.Visible : Visibility.Collapsed;
+            KcLiquidLiveBackdropCheck.IsEnabled = KcLiquidRealBackdropCheck.IsChecked == true;
             KcFaceFillPanel.IsEnabled = !transparent;
             KcBackdropCard.IsEnabled = !transparent;
         }
@@ -1604,18 +1637,21 @@ namespace Keyviz.Windows
 
         private void Keycap_SliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_loading || _configService == null || KcFontSizeVal == null || KcBorderWidthVal == null || KcBorderRadiusVal == null) return;
+            if (_loading || _configService == null || KcFontSizeVal == null || KcBorderWidthVal == null || KcBorderRadiusVal == null || KcKeySpacingVal == null) return;
             int fs = (int)Math.Round(KcFontSizeSlider.Value);
             double bw = Math.Round(KcBorderWidthSlider.Value, 1);
             double br = Math.Round(KcBorderRadiusSlider.Value);
+            double ks = Math.Round(KcKeySpacingSlider.Value);
             KcFontSizeVal.Text = $"{fs}px";
             KcBorderWidthVal.Text = $"{bw:F1}px";
             KcBorderRadiusVal.Text = $"{br}px";
+            KcKeySpacingVal.Text = $"{ks}px";
             _configService.Update(c =>
             {
                 c.Keycap.FontSize = fs;
                 c.Keycap.BorderWidth = bw;
                 c.Keycap.BorderRadius = br;
+                c.Keycap.KeySpacing = ks;
             });
             RenderKeycapPreview();
         }

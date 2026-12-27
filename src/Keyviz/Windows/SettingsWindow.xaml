@@ -1574,7 +1574,23 @@
                                     </ComboBox>
                                 </Grid>
                                 <StackPanel x:Name="KcLiquidGlassPanel" Visibility="Collapsed" Margin="0,4,0,4">
+                                    <Grid Margin="0,4,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="液态玻璃种类" Style="{StaticResource RowLabel}"/>
+                                        <ComboBox Grid.Column="1" x:Name="KcLiquidGlassVariantCombo" Width="220" SelectionChanged="KeycapLiquidVariant_Changed">
+                                            <ComboBoxItem Content="经典液态玻璃 (Regular)" Tag="regular"/>
+                                            <ComboBoxItem Content="极清通透 (Clear)" Tag="clear"/>
+                                            <ComboBoxItem Content="磨砂冰晶 (Frosted)" Tag="frosted"/>
+                                            <ComboBoxItem Content="柔彩琉璃 (Tinted)" Tag="tinted"/>
+                                            <ComboBoxItem Content="暗夜黑曜 (Obsidian)" Tag="obsidian"/>
+                                            <ComboBoxItem Content="棱镜极光 (Prism)" Tag="prism"/>
+                                        </ComboBox>
+                                    </Grid>
                                     <CheckBox x:Name="KcLiquidRealBackdropCheck" Content="实时桌面背景光学折射（边缘透镜弯曲 + 色散）" Margin="0,4" Click="Keycap_Changed"/>
+                                    <CheckBox x:Name="KcLiquidLiveBackdropCheck" Content="实时动态更新玻璃背景（窗口切换或画面滚动时自动刷新）" Margin="0,4" Click="Keycap_Changed"/>
                                     <Grid Margin="0,4">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -1849,6 +1865,17 @@
                                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                                         <Slider x:Name="KcBorderRadiusSlider" Width="168" Minimum="0" Maximum="48" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Keycap_SliderChanged"/>
                                         <TextBlock x:Name="KcBorderRadiusVal" Text="10px" Style="{StaticResource SliderVal}"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="键帽间距" Style="{StaticResource RowLabel}"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Slider x:Name="KcKeySpacingSlider" Width="168" Minimum="2" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Keycap_SliderChanged"/>
+                                        <TextBlock x:Name="KcKeySpacingVal" Text="7px" Style="{StaticResource SliderVal}"/>
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>

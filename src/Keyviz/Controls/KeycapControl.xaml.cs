@@ -23,7 +23,7 @@ namespace Keyviz.Controls
         private int? _cssAnimationDurationMs;
         private KeycapCssProperties? _lastCssProps;
         private BackdropSnapshot? _lastBackdropRef;
-        private (int Ox, int Oy, int Pw, int Ph, double Refr, double Disp, int Blur, double Sat) _lastBackdropKey;
+        private (int Ox, int Oy, int Pw, int Ph, double Refr, double Disp, int Blur, double Sat, string Variant) _lastBackdropKey;
 
         public bool HasVectorIcon => IconBox.Visibility == Visibility.Visible && IconBox.Child != null;
         public bool HasRefractedBackdrop => LiquidBackdropLayer.Visibility == Visibility.Visible && LiquidBackdropLayer.Background is ImageBrush;
@@ -155,9 +155,12 @@ namespace Keyviz.Controls
 
             bool hasLabel = !string.IsNullOrEmpty(label);
             bool showVector = kc.ShowIcon && !isGamepad && KeycapIcons.HasIcon(item.Name);
+            string iconAlign = kc.IconAlignment?.ToLowerInvariant() ?? "flex-end";
             if (showVector)
             {
-                double iconSize = hasLabel ? Math.Max(12, fontSize * 0.78) : Math.Max(14, fontSize * 1.02);
+                double iconSize = hasLabel
+                    ? Math.Max(11, fontSize * (iconAlign == "center" ? 0.64 : 0.74))
+                    : Math.Max(14, fontSize * 0.98);
                 IconBox.Child = KeycapIcons.CreateIcon(item.Name, textBrush);
                 IconBox.Width = iconSize;
                 IconBox.Height = iconSize;
@@ -170,13 +173,12 @@ namespace Keyviz.Controls
             }
 
             // Apply IconAlignment ("flex-start" | "center" | "flex-end")
-            string iconAlign = kc.IconAlignment?.ToLowerInvariant() ?? "flex-end";
             double iconGap = Math.Max(4, fontSize * 0.22);
             LabelStack.Children.Clear();
             if (iconAlign == "center")
             {
                 LabelStack.Orientation = Orientation.Vertical;
-                IconBox.Margin = hasLabel ? new Thickness(0, 0, 0, 2) : new Thickness(0);
+                IconBox.Margin = hasLabel ? new Thickness(0, 0, 0, 1) : new Thickness(0);
                 LabelStack.Children.Add(IconBox);
                 LabelStack.Children.Add(LabelGrid);
             }
@@ -213,20 +215,20 @@ namespace Keyviz.Controls
             }
 
             double radius = isGamepad && label.Length <= 2 ? Math.Max(kc.BorderRadius, fontSize * 0.75) : kc.BorderRadius;
-            double padX = isGamepad && label.Length <= 2 ? fontSize * 0.45 : fontSize * 0.5;
-            double padY = fontSize * 0.22;
+            double padX = isGamepad && label.Length <= 2 ? fontSize * 0.36 : fontSize * 0.42;
+            double padY = fontSize * 0.17;
             ContentGrid.Margin = new Thickness(padX, padY, padX, padY);
-            double faceHeight = fontSize * 1.35;
+            double faceHeight = fontSize * 1.24;
             if (hasLabel && kc.ShowIcon && iconAlign == "center" &&
                 !string.Equals(kc.Variant, "icon", StringComparison.OrdinalIgnoreCase))
             {
                 // Reserve the same height on plain letters as on keys with an icon above their label.
                 LabelText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                double iconHeight = Math.Ceiling(Math.Max(12, fontSize * 0.78));
-                faceHeight = Math.Max(faceHeight, iconHeight + Math.Ceiling(LabelText.DesiredSize.Height) + 2);
+                double iconHeight = Math.Ceiling(Math.Max(11, fontSize * 0.64));
+                faceHeight = Math.Max(faceHeight, iconHeight + Math.Ceiling(LabelText.DesiredSize.Height) + 1);
             }
             ContentGrid.MinHeight = faceHeight;
-            ContentGrid.MinWidth = fontSize * 1.45;
+            ContentGrid.MinWidth = fontSize * 1.35;
 
             Brush faceBrush;
             if (kc.UseGradient)
@@ -248,6 +250,7 @@ namespace Keyviz.Controls
 
             // Reset optional glass overlays
             GlassGrainLayer.Visibility = Visibility.Collapsed;
+            GlassGrainLayer.Opacity = 1.0;
             GlassSheen.Visibility = Visibility.Collapsed;
 
             switch (style)
@@ -380,15 +383,19 @@ namespace Keyviz.Controls
                     break;
             }
 
+            LiquidGlassProfile? liquidProfile = null;
             if (hasLiquidGlass)
             {
-                OuterShell.Background = KeycapLighting.LiquidBody;
-                OuterShell.BorderBrush = KeycapLighting.LiquidRim;
-                OuterShell.BorderThickness = new Thickness(kc.BorderEnabled ? kc.BorderWidth : 0);
-                OuterShell.Padding = new Thickness(1.25);
-                InnerFace.Background = KeycapLighting.LiquidCaustic;
-                InnerFace.BorderBrush = KeycapLighting.LiquidDispersion;
-                InnerFace.BorderThickness = new Thickness(kc.BorderEnabled ? 0.85 : 0);
+                Color glassAccent = isGamepad ? primaryColor : GlassBrushes.KeycapAccent(kc);
+                var lp = KeycapLighting.GetLiquidGlassProfile(kc.LiquidGlassVariant, glassAccent);
+                liquidProfile = lp;
+                OuterShell.Background = lp.BodyBrush;
+                OuterShell.BorderBrush = lp.RimBrush;
+                OuterShell.BorderThickness = new Thickness(kc.BorderEnabled ? Math.Clamp(kc.BorderWidth * 0.65, 0.9, 2.2) : 0);
+                OuterShell.Padding = new Thickness(1.0);
+                InnerFace.Background = lp.CausticBrush;
+                InnerFace.BorderBrush = lp.DispersionBrush;
+                InnerFace.BorderThickness = new Thickness(kc.BorderEnabled ? 0.75 : 0);
             }
             else if (kc.TransparentFill)
             {
@@ -414,7 +421,7 @@ namespace Keyviz.Controls
                                  OuterShell.BorderThickness.Left + OuterShell.BorderThickness.Right +
                                  InnerFace.BorderThickness.Left + InnerFace.BorderThickness.Right;
             double totalShellHeight = faceHeight + padY * 2 + shellExtraH;
-            ContentGrid.MinWidth = Math.Max(fontSize * 1.45, totalShellHeight - padX * 2 - shellExtraW);
+            ContentGrid.MinWidth = Math.Max(fontSize * 1.35, totalShellHeight - padX * 2 - shellExtraW);
 
             GlassGrainLayer.CornerRadius = InnerFace.CornerRadius;
             GlassSheen.CornerRadius = InnerFace.CornerRadius;
@@ -440,7 +447,14 @@ namespace Keyviz.Controls
             if (kc.TransparentFill)
             {
                 GlassGrainLayer.Visibility = Visibility.Collapsed;
+                GlassGrainLayer.Opacity = 1.0;
                 GlassSheen.Visibility = Visibility.Collapsed;
+            }
+            if (liquidProfile.HasValue && liquidProfile.Value.ShowFrostedGrain)
+            {
+                GlassGrainLayer.Background = GlassBrushes.FrostedGrain;
+                GlassGrainLayer.Opacity = liquidProfile.Value.GrainOpacity;
+                GlassGrainLayer.Visibility = Visibility.Visible;
             }
 
             if (kc.ShowPressCount && item.PressedCount > 1)
@@ -454,7 +468,7 @@ namespace Keyviz.Controls
             }
 
             // Reset optional CSS & optical layers before applying Custom CSS
-            _lastAccentTint = primaryColor;
+            _lastAccentTint = isGamepad ? primaryColor : GlassBrushes.KeycapAccent(kc);
             _surfacePrimaryColor = ExtractSampleColor(InnerFace.Background, ExtractSampleColor(OuterShell.Background, primaryColor));
             _surfaceBorderColor = ExtractSampleColor(OuterShell.BorderBrush, borderColor);
             _lastIsGamepad = isGamepad;
@@ -597,10 +611,9 @@ namespace Keyviz.Controls
 
         private void ApplyMetaballFusedVisuals()
         {
-            // Match OuterShell corner radius to the plump droplet pill so ripple/orbit/aurora/prism-glow/neon-scan
-            // all follow the exact rounded droplet contour cleanly instead of sharp rectangular boxes!
-            double pillRadius = Math.Max(OuterShell.CornerRadius.TopLeft, ContentGrid.MinHeight * 0.44);
-            var pillCr = new CornerRadius(pillRadius);
+            // Match OuterShell corner radius to a sleek squircle capsule instead of forcing round balls
+            double squircleRadius = Math.Clamp(Math.Max(OuterShell.CornerRadius.TopLeft, 10.0), 8.0, Math.Max(10.0, ContentGrid.MinHeight * 0.34));
+            var pillCr = new CornerRadius(squircleRadius);
             OuterShell.CornerRadius = pillCr;
             InnerFace.CornerRadius = pillCr;
             RippleRing.CornerRadius = pillCr;
@@ -614,6 +627,7 @@ namespace Keyviz.Controls
             InnerFace.Background = Brushes.Transparent;
             InnerFace.BorderBrush = Brushes.Transparent;
             GlassGrainLayer.Visibility = Visibility.Collapsed;
+            GlassGrainLayer.Opacity = 1.0;
             GlassSheen.Visibility = Visibility.Collapsed;
             CssShadowHalo.Visibility = Visibility.Collapsed;
             ClearLiquidBackdrop();
@@ -650,12 +664,13 @@ namespace Keyviz.Controls
             }
 
             var kc = config.Keycap;
-            double refraction = _lastCssProps?.Refraction ?? kc.LiquidRefraction;
-            double dispersion = _lastCssProps?.Dispersion ?? kc.LiquidDispersion;
+            var glass = KeycapLighting.GetLiquidGlassProfile(kc.LiquidGlassVariant, _lastAccentTint);
+            double refraction = (_lastCssProps?.Refraction ?? kc.LiquidRefraction) * glass.RefractionMultiplier;
+            double dispersion = (_lastCssProps?.Dispersion ?? kc.LiquidDispersion) * glass.DispersionMultiplier;
             int blur = _lastCssProps?.BackdropBlur ?? kc.LiquidBlurRadius;
-            double sat = _lastCssProps?.BackdropSaturate ?? 1.18;
+            double sat = _lastCssProps?.BackdropSaturate ?? glass.SaturationBoost;
 
-            var key = (offsetX, offsetY, pixelWidth, pixelHeight, refraction, dispersion, blur, sat);
+            var key = (offsetX, offsetY, pixelWidth, pixelHeight, refraction, dispersion, blur, sat, glass.Variant);
             if (ReferenceEquals(_lastBackdropRef, backdrop) && _lastBackdropKey.Equals(key) && HasRefractedBackdrop)
             {
                 return;
@@ -663,8 +678,8 @@ namespace Keyviz.Controls
 
             double radiusPx = Math.Max(2.0, InnerFace.CornerRadius.TopLeft * (pixelHeight / Math.Max(1.0, ActualHeight > 1 ? ActualHeight : pixelHeight)));
 
-            Color? tint = _lastIsGamepad ? _lastAccentTint : null;
-            double tintStrength = _lastIsGamepad ? 0.22 : 0.0;
+            Color? tint = _lastIsGamepad ? _lastAccentTint : glass.TintColor;
+            double tintStrength = _lastIsGamepad ? 0.22 : glass.TintStrength;
 
             var opts = new LiquidGlassOptions(radiusPx, refraction, dispersion, blur, sat, tint, tintStrength);
             var bmp = LiquidGlassRefractor.RenderRefractedGlass(backdrop, offsetX, offsetY, pixelWidth, pixelHeight, opts);

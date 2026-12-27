@@ -2,12 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Keyviz.Controls;
 using Keyviz.Helpers;
 using Keyviz.Models;
@@ -43,6 +47,15 @@ namespace Keyviz.Windows
         private int _fadeOutGen;
         private bool _isFadingOut;
         private BackdropSnapshot? _cachedBackdrop;
+        private BackdropSnapshot? _desktopBaseBackdrop;
+        private ulong _lastBackdropHash;
+        private readonly DispatcherTimer _liveBackdropTimer;
+        private int _liveCaptureInFlight;
+        private AppConfig? _lastConfig;
+        private double _lastDpiX = 1.0;
+        private double _lastDpiY = 1.0;
+        private int _lastWinWidthPx;
+        private int _lastWinHeightPx;
         private int _lastWindowScreenX;
         private int _lastWindowScreenY;
 
@@ -58,11 +71,19 @@ namespace Keyviz.Windows
         {
             InitializeComponent();
             _topmostKeeper = topmostKeeper;
+            _liveBackdropTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(140)
+            };
+            _liveBackdropTimer.Tick += OnLiveBackdropTick;
             SourceInitialized += OnSourceInitialized;
             Closed += (_, _) =>
             {
+                StopLiveBackdropTimer();
                 ClearActiveVisuals();
                 _cachedBackdrop = null;
+                _desktopBaseBackdrop = null;
+                _lastConfig = null;
                 _topmostKeeper.RemoveWindow(_hwnd);
             };
             PreviewKeyDown += (_, e) =>
@@ -143,6 +164,7 @@ namespace Keyviz.Windows
 
         public void SetEditMode(bool enabled, AppConfig cfg, DisplayInfo display, bool forceShow = false)
         {
+            StopLiveBackdropTimer();
             CancelFadeOut();
             ClearActiveVisuals();
             _editMode = enabled;
@@ -274,7 +296,7 @@ namespace Keyviz.Windows
             bool hasCssAnim = cfg.Keycap.CustomCssEnabled && !string.IsNullOrWhiteSpace(cfg.Keycap.CustomCss) &&
                               !string.IsNullOrWhiteSpace(KeycapCssEngine.GetCached(cfg.Keycap.CustomCss).Keycap.AnimationEffect);
             bool dropletBridge = !includeEditBarHeight && IsDropletBridgeEnabled(cfg);
-            double keyGap = dropletBridge ? 11 : 6;
+            double keyGap = ResolveKeySpacing(cfg.Keycap, dropletBridge);
             bool playKeyEffect = !includeEditBarHeight && (effectKind is not ("none" or "rainbow-rim") || hasCssAnim);
             var accentColor = GlassBrushes.KeycapAccent(cfg.Keycap);
 
@@ -641,6 +663,12 @@ namespace Keyviz.Windows
                 // Arrange after the native client area has been resized, before starting any animation.
                 UpdateLayout();
 
+                _lastConfig = cfg;
+                _lastDpiX = sx;
+                _lastDpiY = sy;
+                _lastWinWidthPx = winW;
+                _lastWinHeightPx = winH;
+
                 // Real optical Liquid Glass backdrop capture:
                 // Capture full horizontal monitor strip BEFORE ShowWindow so even a 10+ key growing chord
                 // NEVER exceeds the captured backdrop bounds (eliminating horizontal edge-clamp streaks!).
@@ -662,14 +690,20 @@ namespace Keyviz.Windows
                                      (!_isShown && (Environment.TickCount64 - _cachedBackdrop.CapturedAtMs > 120 || outsideCached));
                     if (needFresh && !_isShown)
                     {
-                        _cachedBackdrop = LiquidGlassRefractor.CaptureDesktopRegion(stripX, stripY, stripW, stripH)
-                                          ?? LiquidGlassRefractor.CaptureDesktopRegion(_lastWindowScreenX, _lastWindowScreenY, winW, winH);
+                        var captured = LiquidGlassRefractor.CaptureDesktopRegion(stripX, stripY, stripW, stripH)
+                                       ?? LiquidGlassRefractor.CaptureDesktopRegion(_lastWindowScreenX, _lastWindowScreenY, winW, winH);
+                        _cachedBackdrop = captured;
+                        _desktopBaseBackdrop = captured;
+                        _lastBackdropHash = LiveBackdropCapturer.ComputeFastContentHash(captured);
                     }
                     ApplyBackdropToActiveKeycaps(cfg, sx, sy);
                 }
                 else
                 {
+                    StopLiveBackdropTimer();
                     _cachedBackdrop = null;
+                    _desktopBaseBackdrop = null;
+                    _lastBackdropHash = 0;
                 }
 
                 if (!_isShown)
@@ -677,6 +711,15 @@ namespace Keyviz.Windows
                     Win32Native.ShowWindow(_hwnd, Win32Native.SW_SHOWNOACTIVATE);
                     _isShown = true;
                     _topmostKeeper.NotifyVisibilityChanged();
+                }
+
+                if (wantsBackdrop && cfg.Keycap.LiquidLiveBackdrop && !_editMode)
+                {
+                    EnsureLiveBackdropTimer();
+                }
+                else
+                {
+                    StopLiveBackdropTimer();
                 }
             }
 
@@ -753,10 +796,13 @@ namespace Keyviz.Windows
               .Append(cfg.Keycap.ShowIcon).Append('|').Append(cfg.Keycap.ShowSymbol).Append('|')
               .Append(cfg.Keycap.ShowPressCount).Append('|').Append(cfg.Keycap.TransparentFill).Append('|')
               .Append(cfg.Keycap.TransparentMaterial).Append('|')
+              .Append(cfg.Keycap.LiquidGlassVariant).Append('|')
               .Append(cfg.Keycap.LiquidRealBackdrop).Append('|')
+              .Append(cfg.Keycap.LiquidLiveBackdrop).Append('|')
               .Append(cfg.Keycap.LiquidRefraction).Append('|')
               .Append(cfg.Keycap.LiquidDispersion).Append('|')
               .Append(cfg.Keycap.LiquidBlurRadius).Append('|')
+              .Append(cfg.Keycap.KeySpacing).Append('|')
               .Append(cfg.Keycap.CustomCssEnabled).Append('|')
               .Append(cfg.Keycap.CustomCssEnabled ? cfg.Keycap.CustomCss : string.Empty).Append('|')
               .Append(cfg.Keycap.ModifierSecondaryColor).Append('|').Append(cfg.Keycap.ModifierTextColor).Append('|').Append(cfg.Keycap.ModifierBorderColor).Append('|')
@@ -789,9 +835,12 @@ namespace Keyviz.Windows
 
         public void HideNative()
         {
+            StopLiveBackdropTimer();
             CancelFadeOut();
             ClearActiveVisuals();
             _cachedBackdrop = null;
+            _desktopBaseBackdrop = null;
+            _lastBackdropHash = 0;
             _lastRenderSignature = string.Empty;
             if (_hwnd == IntPtr.Zero) return;
             bool wasShown = _isShown;
@@ -801,6 +850,91 @@ namespace Keyviz.Windows
             {
                 _topmostKeeper.NotifyVisibilityChanged();
             }
+        }
+
+        private void EnsureLiveBackdropTimer()
+        {
+            if (!_liveBackdropTimer.IsEnabled)
+            {
+                _liveBackdropTimer.Start();
+            }
+        }
+
+        private void StopLiveBackdropTimer()
+        {
+            if (_liveBackdropTimer.IsEnabled)
+            {
+                _liveBackdropTimer.Stop();
+            }
+        }
+
+        private void OnLiveBackdropTick(object? sender, EventArgs e)
+        {
+            if (!_isShown || _editMode || _hwnd == IntPtr.Zero || _lastConfig == null ||
+                !WantsRealBackdrop(_lastConfig) || !_lastConfig.Keycap.LiquidLiveBackdrop)
+            {
+                StopLiveBackdropTimer();
+                return;
+            }
+            if (Interlocked.CompareExchange(ref _liveCaptureInFlight, 1, 0) != 0)
+            {
+                return;
+            }
+
+            var cfg = _lastConfig;
+            var hwnd = _hwnd;
+            var area = _lastDisplay.WorkingArea;
+            double sx = _lastDpiX;
+            double sy = _lastDpiY;
+            int winW = Math.Max(64, _lastWinWidthPx);
+            int winH = Math.Max(48, _lastWinHeightPx);
+            int stripX = area.Left;
+            int stripW = Math.Max(winW, area.Width);
+            int stripY = Math.Max(area.Top, _lastWindowScreenY - 16);
+            int stripH = Math.Min(area.Height, winH + 48);
+            var baseSnap = _desktopBaseBackdrop;
+            ulong prevHash = _lastBackdropHash;
+
+            var cssProps = cfg.Keycap.CustomCssEnabled && !string.IsNullOrWhiteSpace(cfg.Keycap.CustomCss)
+                ? KeycapCssEngine.GetCached(cfg.Keycap.CustomCss).Keycap
+                : null;
+            int blurRadius = cssProps?.BackdropBlur ?? cfg.Keycap.LiquidBlurRadius;
+            var accent = GlassBrushes.KeycapAccent(cfg.Keycap);
+            var profile = KeycapLighting.GetLiquidGlassProfile(cfg.Keycap.LiquidGlassVariant, accent);
+            double sat = cssProps?.BackdropSaturate ?? profile.SaturationBoost;
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    var snap = LiveBackdropCapturer.CaptureBehindOverlay(hwnd, stripX, stripY, stripW, stripH, baseSnap);
+                    if (snap == null) return;
+                    ulong newHash = LiveBackdropCapturer.ComputeFastContentHash(snap);
+                    if (newHash != 0 && newHash == prevHash) return;
+
+                    var preBlurred = LiquidGlassRefractor.CreateBlurredBackdropImage(
+                        snap, blurRadius, sat, profile.TintColor, profile.TintStrength);
+
+                    Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+                    {
+                        if (!_isShown || _editMode || _lastConfig == null) return;
+                        _cachedBackdrop = snap;
+                        _lastBackdropHash = newHash;
+                        ApplyBackdropToActiveKeycaps(cfg, sx, sy, preBlurred, blurRadius, profile.Variant);
+                    });
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref _liveCaptureInFlight, 0);
+                }
+            });
+        }
+
+        public static double ResolveKeySpacing(KeycapSettings kc, bool dropletBridge)
+        {
+            double s = double.IsFinite(kc.KeySpacing) ? Math.Clamp(kc.KeySpacing, 2.0, 24.0) : 7.0;
+            return dropletBridge ? Math.Clamp(s, 3.0, 18.0) : s;
         }
 
         private static bool WantsRealBackdrop(AppConfig cfg)
@@ -814,7 +948,13 @@ namespace Keyviz.Windows
             return false;
         }
 
-        private void ApplyBackdropToActiveKeycaps(AppConfig cfg, double dpiX, double dpiY)
+        private void ApplyBackdropToActiveKeycaps(
+            AppConfig cfg,
+            double dpiX,
+            double dpiY,
+            BitmapSource? preBlurred = null,
+            int preBlurredRadius = -1,
+            string? preBlurredVariant = null)
         {
             if (_cachedBackdrop == null || !double.IsFinite(dpiX) || dpiX <= 0 || !double.IsFinite(dpiY) || dpiY <= 0) return;
             foreach (var entry in _activeVisuals.Values)
@@ -826,7 +966,7 @@ namespace Keyviz.Windows
                         var pos = entry.LiquidBridge.TranslatePoint(new Point(0, 0), this);
                         int ox = (int)Math.Round(pos.X * dpiX) + (_lastWindowScreenX - _cachedBackdrop.ScreenLeft);
                         int oy = (int)Math.Round(pos.Y * dpiY) + (_lastWindowScreenY - _cachedBackdrop.ScreenTop);
-                        entry.LiquidBridge.SetBackdrop(_cachedBackdrop, ox, oy, dpiX, dpiY);
+                        entry.LiquidBridge.SetBackdrop(_cachedBackdrop, ox, oy, dpiX, dpiY, preBlurred, preBlurredRadius, preBlurredVariant);
                     }
                     catch { }
                     continue;

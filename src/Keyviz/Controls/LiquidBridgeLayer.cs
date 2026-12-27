@@ -23,18 +23,15 @@ namespace Keyviz.Controls
     /// </summary>
     public sealed class LiquidBridgeLayer : FrameworkElement
     {
-        private static readonly LinearGradientBrush TopGlassSheen = CreateTopGlassSheen();
-        private static readonly LinearGradientBrush BottomCausticGlow = CreateBottomCausticGlow();
         private static readonly LinearGradientBrush SolidLiquidSheen = CreateSolidLiquidSheen();
-        private static readonly Pen ChromaticCyanPen = CreateFrozenPen(Color.FromArgb(0x74, 0x38, 0xE8, 0xFF), 1.5);
-        private static readonly Pen ChromaticVioletPen = CreateFrozenPen(Color.FromArgb(0x64, 0xC0, 0x84, 0xFC), 1.5);
-        private static readonly Pen InnerHighlightPen = CreateFrozenPen(Color.FromArgb(0x5A, 0xFF, 0xFF, 0xFF), 1.1);
 
         private StackPanel? _keysPanel;
         private AppConfig? _config;
         private BackdropSnapshot? _backdrop;
         private BitmapSource? _blurredBackdrop;
         private int _blurredBlurRadius = -1;
+        private string? _blurredVariant;
+        private Color _blurredAccentColor;
         private int _backdropOriginX;
         private int _backdropOriginY;
         private double _dpiX = 1.0;
@@ -101,7 +98,15 @@ namespace Keyviz.Controls
             InvalidateVisual();
         }
 
-        public void SetBackdrop(BackdropSnapshot? backdrop, int originX, int originY, double dpiX, double dpiY)
+        public void SetBackdrop(
+            BackdropSnapshot? backdrop,
+            int originX,
+            int originY,
+            double dpiX,
+            double dpiY,
+            BitmapSource? preBlurred = null,
+            int preBlurredRadius = -1,
+            string? preBlurredVariant = null)
         {
             bool changedBackdrop = !ReferenceEquals(_backdrop, backdrop);
             _backdrop = backdrop;
@@ -109,10 +114,19 @@ namespace Keyviz.Controls
             _backdropOriginY = originY;
             _dpiX = double.IsFinite(dpiX) && dpiX > 0 ? dpiX : 1.0;
             _dpiY = double.IsFinite(dpiY) && dpiY > 0 ? dpiY : 1.0;
-            if (changedBackdrop)
+
+            if (preBlurred != null)
+            {
+                _blurredBackdrop = preBlurred;
+                _blurredBlurRadius = preBlurredRadius;
+                _blurredVariant = preBlurredVariant;
+                if (_config != null) _blurredAccentColor = GlassBrushes.KeycapAccent(_config.Keycap);
+            }
+            else if (changedBackdrop)
             {
                 _blurredBackdrop = null;
                 _blurredBlurRadius = -1;
+                _blurredVariant = null;
             }
             if (_enabled) InvalidateVisual();
         }
@@ -174,6 +188,7 @@ namespace Keyviz.Controls
             _backdrop = null;
             _blurredBackdrop = null;
             _blurredBlurRadius = -1;
+            _blurredVariant = null;
             _enabled = false;
             _lastConnectedPairs = 0;
             _hasRendered = false;
@@ -224,14 +239,14 @@ namespace Keyviz.Controls
             var items = new List<(KeycapControl Ctrl, Rect Bounds, double Alpha)>(_keysPanel.Children.Count);
             foreach (UIElement child in _keysPanel.Children)
             {
-                if (child is KeycapControl kc && kc.Visibility == Visibility.Visible && kc.Opacity >= 0.08 &&
+                if (child is KeycapControl kc && kc.Visibility == Visibility.Visible && kc.Opacity >= 0.14 &&
                     TryGetShellBounds(kc, out Rect r))
                 {
                     // Synchronize lobe inflation with keycap opacity so no empty ghost lobe appears during fade-in
-                    double a = Math.Clamp(kc.Opacity, 0.08, 1.0);
+                    double a = Math.Clamp(kc.Opacity, 0.14, 1.0);
                     if (a < 0.99)
                     {
-                        double scale = 0.78 + 0.22 * a;
+                        double scale = 0.82 + 0.18 * a;
                         double cx = r.Left + r.Width * 0.5;
                         double cy = r.Top + r.Height * 0.5;
                         double w = r.Width * scale;
@@ -243,23 +258,25 @@ namespace Keyviz.Controls
             }
             if (items.Count == 0) return;
 
-            // Surface-tension waist oscillation during active merge / keypress
-            double waistRatio = 0.30; // ~60% total waist thickness (smooth concave water meniscus)
+            // Sleek continuous liquid glass waist (~86% capsule height, subtle organic meniscus instead of candy beads)
+            double waistRatio = 0.43;
             if (_ticking)
             {
                 long elapsed = Math.Max(0, Environment.TickCount64 - _animStartMs);
                 double t = Math.Clamp(elapsed / (double)Math.Max(1, _animDurationMs), 0.0, 1.0);
                 if (t < 1.0)
                 {
-                    double osc = Math.Exp(-4.2 * t) * Math.Sin(14.0 * t) * (_isMergeAnim ? 0.065 : 0.045);
-                    double swell = _isMergeAnim && t < 0.28 ? -0.06 * (1.0 - t / 0.28) : 0.0;
-                    waistRatio = Math.Clamp(0.30 + swell + osc, 0.18, 0.41);
+                    double osc = Math.Exp(-4.5 * t) * Math.Sin(13.0 * t) * (_isMergeAnim ? 0.042 : 0.030);
+                    double swell = _isMergeAnim && t < 0.25 ? -0.055 * (1.0 - t / 0.25) : 0.0;
+                    waistRatio = Math.Clamp(0.43 + swell + osc, 0.34, 0.47);
                 }
             }
 
             // Build contiguous fused chains (split only if two keys have an unusually huge gap)
             var chains = SplitIntoChains(items);
             var kcCfg = _config.Keycap;
+            var accent = GlassBrushes.KeycapAccent(kcCfg);
+            var profile = KeycapLighting.GetLiquidGlassProfile(kcCfg.LiquidGlassVariant, accent);
             var cssProps = kcCfg.CustomCssEnabled && !string.IsNullOrWhiteSpace(kcCfg.CustomCss)
                 ? KeycapCssEngine.GetCached(kcCfg.CustomCss).Keycap
                 : null;
@@ -268,19 +285,24 @@ namespace Keyviz.Controls
             bool isClearOnly = kcCfg.TransparentFill && !isLiquidGlass;
 
             int blurRadius = cssProps?.BackdropBlur ?? kcCfg.LiquidBlurRadius;
-            double saturation = cssProps?.BackdropSaturate ?? 1.18;
+            double saturation = cssProps?.BackdropSaturate ?? profile.SaturationBoost;
             if (isLiquidGlass && (kcCfg.LiquidRealBackdrop || cssOptical) && _backdrop != null)
             {
-                if (_blurredBackdrop == null || _blurredBlurRadius != blurRadius)
+                bool variantChanged = !string.Equals(_blurredVariant, profile.Variant, StringComparison.Ordinal);
+                bool tintChanged = profile.Variant == "tinted" && _blurredAccentColor != accent;
+                if (_blurredBackdrop == null || _blurredBlurRadius != blurRadius || variantChanged || tintChanged)
                 {
-                    _blurredBackdrop = LiquidGlassRefractor.CreateBlurredBackdropImage(_backdrop, blurRadius, saturation);
+                    _blurredBackdrop = LiquidGlassRefractor.CreateBlurredBackdropImage(
+                        _backdrop, blurRadius, saturation, profile.TintColor, profile.TintStrength);
                     _blurredBlurRadius = blurRadius;
+                    _blurredVariant = profile.Variant;
+                    _blurredAccentColor = accent;
                 }
             }
 
             double borderW = kcCfg.BorderEnabled ? kcCfg.BorderWidth : 0.0;
             if (cssProps?.BorderWidth.HasValue == true) borderW = cssProps.BorderWidth.Value;
-            if (_rainbowRim && borderW < 1.6) borderW = 1.9;
+            if (_rainbowRim && borderW < 1.5) borderW = 1.65;
             double masterOpacity = cssProps?.Opacity ?? 1.0;
 
             foreach (var chain in chains)
@@ -294,7 +316,7 @@ namespace Keyviz.Controls
                 if (chain.Count == 1 && chain[0].Alpha < 0.99) chainAlpha *= chain[0].Alpha;
                 if (chainAlpha < 0.999) dc.PushOpacity(chainAlpha);
 
-                RenderChainSurface(dc, geo, unionBounds, chain, isLiquidGlass, isClearOnly, borderW, kcCfg, cssProps);
+                RenderChainSurface(dc, geo, unionBounds, chain, isLiquidGlass, isClearOnly, borderW, kcCfg, cssProps, profile);
 
                 if (chainAlpha < 0.999) dc.Pop();
             }
@@ -309,7 +331,8 @@ namespace Keyviz.Controls
             bool isClearOnly,
             double borderW,
             KeycapSettings kcCfg,
-            KeycapCssProperties? cssProps)
+            KeycapCssProperties? cssProps,
+            LiquidGlassProfile profile)
         {
             if (isLiquidGlass)
             {
@@ -323,14 +346,14 @@ namespace Keyviz.Controls
                     double imgLeft = -_backdropOriginX / _dpiX;
                     double imgTop = -_backdropOriginY / _dpiY;
 
-                    double refr = Math.Clamp(cssProps?.Refraction ?? kcCfg.LiquidRefraction, 0.0, 2.0);
-                    double lensScale = 1.0 + 0.035 * refr;
+                    double refr = Math.Clamp((cssProps?.Refraction ?? kcCfg.LiquidRefraction) * profile.RefractionMultiplier, 0.0, 2.5);
+                    double lensScale = 1.0 + 0.025 * refr;
                     double cx = bounds.Left + bounds.Width * 0.5;
                     double cy = bounds.Top + bounds.Height * 0.5;
 
                     if (lensScale > 1.001)
                     {
-                        dc.PushTransform(new ScaleTransform(lensScale, lensScale + 0.015 * refr, cx, cy));
+                        dc.PushTransform(new ScaleTransform(lensScale, lensScale + 0.010 * refr, cx, cy));
                         dc.DrawImage(_blurredBackdrop, new Rect(imgLeft, imgTop, bdW, bdH));
                         dc.Pop();
                     }
@@ -340,37 +363,44 @@ namespace Keyviz.Controls
                     }
                 }
 
-                // 2. Crystal liquid glass body + top specular dome gloss + bottom cyan caustic glow
-                dc.DrawGeometry(KeycapLighting.LiquidBody, null, geo);
-                dc.DrawRectangle(TopGlassSheen, null, bounds);
-                dc.DrawRectangle(BottomCausticGlow, null, bounds);
-
-                // 3. Subtle chromatic dispersion & Fresnel inner bevel (pure vector, zero pixel loop!)
-                double disp = Math.Clamp(cssProps?.Dispersion ?? kcCfg.LiquidDispersion, 0.0, 1.0);
-                if (disp > 0.05)
+                // 2. Refined liquid glass body + optional frosted micro-grain + restrained specular sheen
+                dc.DrawGeometry(profile.BodyBrush, null, geo);
+                if (profile.ShowFrostedGrain)
                 {
-                    double shift = 0.75 + disp * 1.1;
-                    dc.PushTransform(new TranslateTransform(-shift, -shift * 0.7));
-                    dc.DrawGeometry(null, ChromaticCyanPen, geo);
+                    dc.PushOpacity(profile.GrainOpacity);
+                    dc.DrawGeometry(GlassBrushes.FrostedGrain, null, geo);
+                    dc.Pop();
+                }
+                dc.DrawRectangle(profile.TopSheenBrush, null, bounds);
+                dc.DrawRectangle(profile.BottomCausticBrush, null, bounds);
+
+                // 3. Subtle chromatic dispersion & Fresnel inner hairline bevel (pure vector, zero pixel loop!)
+                double disp = Math.Clamp((cssProps?.Dispersion ?? kcCfg.LiquidDispersion) * profile.DispersionMultiplier, 0.0, 1.8);
+                if (disp > 0.08)
+                {
+                    double shift = 0.55 + disp * 0.95;
+                    dc.PushTransform(new TranslateTransform(-shift, -shift * 0.65));
+                    dc.DrawGeometry(null, profile.ChromaticCyanPen, geo);
                     dc.Pop();
 
-                    dc.PushTransform(new TranslateTransform(shift, shift * 0.7));
-                    dc.DrawGeometry(null, ChromaticVioletPen, geo);
+                    dc.PushTransform(new TranslateTransform(shift, shift * 0.65));
+                    dc.DrawGeometry(null, profile.ChromaticVioletPen, geo);
                     dc.Pop();
                 }
 
-                dc.PushTransform(new TranslateTransform(0, 1.1));
-                dc.DrawGeometry(null, InnerHighlightPen, geo);
+                dc.PushTransform(new TranslateTransform(0, 0.9));
+                dc.DrawGeometry(null, profile.InnerHighlightPen, geo);
                 dc.Pop();
 
                 DrawShimmerIfActive(dc, bounds);
                 dc.Pop();
 
-                // 4. Crisp continuous outer rim (native 60fps animated rainbow or liquid crystal rim)
+                // 4. Crisp 1.1–1.35px outer hairline rim (or native 60fps animated rainbow)
                 if (borderW > 0.2 || _rainbowRim)
                 {
-                    Brush strokeBrush = _rainbowRim && _rainbowBrush != null ? _rainbowBrush : KeycapLighting.LiquidRim;
-                    var pen = new Pen(strokeBrush, Math.Max(1.3, borderW)) { LineJoin = PenLineJoin.Round };
+                    Brush strokeBrush = _rainbowRim && _rainbowBrush != null ? _rainbowBrush : profile.RimBrush;
+                    double strokeThick = _rainbowRim ? Math.Max(1.5, borderW) : Math.Clamp(borderW * 0.65, 1.1, 1.35);
+                    var pen = new Pen(strokeBrush, strokeThick) { LineJoin = PenLineJoin.Round };
                     dc.DrawGeometry(null, pen, geo);
                 }
             }
@@ -505,8 +535,8 @@ namespace Keyviz.Controls
             {
                 var b = chain[i].Bounds;
                 r[i] = b;
-                double maxR = Math.Min(b.Width, b.Height) * 0.48;
-                rad[i] = Math.Clamp(Math.Max(chain[i].Ctrl.SurfaceCornerRadius, b.Height * 0.44), 6.0, Math.Max(6.0, maxR));
+                double maxR = Math.Min(b.Width, b.Height) * 0.34;
+                rad[i] = Math.Clamp(Math.Max(chain[i].Ctrl.SurfaceCornerRadius, 10.0), 8.0, Math.Max(8.0, maxR));
                 if (b.Left < minX) minX = b.Left;
                 if (b.Top < minY) minY = b.Top;
                 if (b.Right > maxX) maxX = b.Right;
@@ -539,15 +569,15 @@ namespace Keyviz.Controls
                 double gap = Math.Max(0.0, b.Left - a.Right);
                 double stretch = Math.Clamp(gap / Math.Max(1.0, minH * 0.85), 0.0, 1.0);
 
-                // Attachment x-points sit right where the rounded top/bottom edge begins curving
-                double insetL = Math.Clamp(rad[i] * 0.82, 5.0, a.Width * 0.42);
-                double insetR = Math.Clamp(rad[i + 1] * 0.82, 5.0, b.Width * 0.42);
+                // Attachment x-points sit smoothly along the squircle top/bottom edge for a silky meniscus
+                double insetL = Math.Clamp(rad[i] * 0.92, 7.0, a.Width * 0.40);
+                double insetR = Math.Clamp(rad[i + 1] * 0.92, 7.0, b.Width * 0.40);
                 double xL = a.Right - insetL;
                 double xR = b.Left + insetR;
                 double midX = (a.Right + b.Left) * 0.5;
                 double midY = (a.Top + a.Bottom + b.Top + b.Bottom) * 0.25;
 
-                double effWaistHalf = Math.Clamp(minH * (waistRatio - stretch * 0.07), minH * 0.16, minH * 0.42);
+                double effWaistHalf = Math.Clamp(minH * (waistRatio - stretch * 0.04), minH * 0.30, minH * 0.47);
                 double topY = Math.Max(Math.Max(a.Top, b.Top) + 2.0, midY - effWaistHalf);
                 double botY = Math.Min(Math.Min(a.Bottom, b.Bottom) - 2.0, midY + effWaistHalf);
                 if (botY - topY < 6.0)
@@ -564,8 +594,8 @@ namespace Keyviz.Controls
                 botMid[i] = new Point(midX, botY);
                 botEnd[i] = new Point(xR, b.Bottom);
 
-                handleL[i] = Math.Max(2.0, (midX - xL) * 0.56);
-                handleR[i] = Math.Max(2.0, (xR - midX) * 0.56);
+                handleL[i] = Math.Max(3.0, (midX - xL) * 0.72);
+                handleR[i] = Math.Max(3.0, (xR - midX) * 0.72);
             }
 
             var geo = new StreamGeometry();
@@ -587,12 +617,12 @@ namespace Keyviz.Controls
                     // Left half of concave top saddle
                     ctx.BezierTo(
                         new Point(topStart[i].X + handleL[i], topStart[i].Y),
-                        new Point(topMid[i].X - handleL[i] * 0.75, topMid[i].Y),
+                        new Point(topMid[i].X - handleL[i] * 0.78, topMid[i].Y),
                         topMid[i],
                         isStroked: true, isSmoothJoin: true);
                     // Right half of concave top saddle
                     ctx.BezierTo(
-                        new Point(topMid[i].X + handleR[i] * 0.75, topMid[i].Y),
+                        new Point(topMid[i].X + handleR[i] * 0.78, topMid[i].Y),
                         new Point(topEnd[i].X - handleR[i], topEnd[i].Y),
                         topEnd[i],
                         isStroked: true, isSmoothJoin: true);
@@ -622,12 +652,12 @@ namespace Keyviz.Controls
                     // Right half of concave bottom saddle
                     ctx.BezierTo(
                         new Point(botEnd[i].X - handleR[i], botEnd[i].Y),
-                        new Point(botMid[i].X + handleR[i] * 0.75, botMid[i].Y),
+                        new Point(botMid[i].X + handleR[i] * 0.78, botMid[i].Y),
                         botMid[i],
                         isStroked: true, isSmoothJoin: true);
                     // Left half of concave bottom saddle
                     ctx.BezierTo(
-                        new Point(botMid[i].X - handleL[i] * 0.75, botMid[i].Y),
+                        new Point(botMid[i].X - handleL[i] * 0.78, botMid[i].Y),
                         new Point(botStart[i].X + handleL[i], botStart[i].Y),
                         botStart[i],
                         isStroked: true, isSmoothJoin: true);
@@ -697,41 +727,14 @@ namespace Keyviz.Controls
             }
         }
 
-        private static LinearGradientBrush CreateTopGlassSheen()
-        {
-            var b = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF), 0.00));
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x1C, 0xE6, 0xF7, 0xFF), 0.28));
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.56));
-            b.Freeze();
-            return b;
-        }
-
-        private static LinearGradientBrush CreateBottomCausticGlow()
-        {
-            var b = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x67, 0xE8, 0xF9), 0.52));
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x7D, 0xE8, 0xFF), 0.82));
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x54, 0xC2, 0xFA, 0xFF), 1.00));
-            b.Freeze();
-            return b;
-        }
-
         private static LinearGradientBrush CreateSolidLiquidSheen()
         {
             var b = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x46, 0xFF, 0xFF, 0xFF), 0.00));
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.45));
-            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x00, 0x00, 0x00), 1.00));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF), 0.00));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.36));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(0x1E, 0x00, 0x00, 0x00), 1.00));
             b.Freeze();
             return b;
-        }
-
-        private static Pen CreateFrozenPen(Color color, double thickness)
-        {
-            var pen = new Pen(UiHelpers.GetFrozenBrush(color), thickness) { LineJoin = PenLineJoin.Round };
-            pen.Freeze();
-            return pen;
         }
     }
 }

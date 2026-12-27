@@ -80,6 +80,7 @@ namespace Keyviz.Tests
             Run("Droplet effect fuses adjacent keycaps with LiquidBridgeLayer metaball bridges (STA)", TestInterKeycapLiquidBridge);
             Run("Special entry animations and choreographed exit animations complete cleanly (STA)", TestSpecialEntryAndExitAnimations);
             Run("Replacing group keeps single-row height via ExitingLayer and narrow keys stay balanced (STA)", TestExitingLayerNoStackAndBalancedKeycap);
+            Run("Liquid Glass variants, KeySpacing clamping, squircle contour, and LiveBackdropCapturer work cleanly (STA)", TestLiquidGlassVariantsSpacingAndLiveBackdrop);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -2485,6 +2486,118 @@ namespace Keyviz.Tests
                     finally
                     {
                         win.Close();
+                    }
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null) throw error;
+        }
+
+        private static void TestLiquidGlassVariantsSpacingAndLiveBackdrop()
+        {
+            // 1. JSON roundtrip of new config fields
+            var cfg = new AppConfig();
+            cfg.Keycap.TransparentFill = true;
+            cfg.Keycap.TransparentMaterial = "liquid-glass";
+            cfg.Keycap.LiquidGlassVariant = "obsidian";
+            cfg.Keycap.LiquidLiveBackdrop = false;
+            cfg.Keycap.KeySpacing = 12.0;
+
+            var restored = ConfigService.Deserialize(ConfigService.Serialize(cfg));
+            Assert(restored != null, "Restored config must not be null");
+            Assert(restored!.Keycap.LiquidGlassVariant == "obsidian", "LiquidGlassVariant roundtrip failed");
+            Assert(!restored.Keycap.LiquidLiveBackdrop, "LiquidLiveBackdrop roundtrip failed");
+            Assert(Math.Abs(restored.Keycap.KeySpacing - 12.0) < 0.01, "KeySpacing roundtrip failed");
+
+            // 2. ResolveKeySpacing clamping
+            Assert(KeycapStreamWindow.ResolveKeySpacing(new KeycapSettings { KeySpacing = 0.5 }, false) == 2.0, "Normal spacing min clamp = 2");
+            Assert(KeycapStreamWindow.ResolveKeySpacing(new KeycapSettings { KeySpacing = 50.0 }, false) == 24.0, "Normal spacing max clamp = 24");
+            Assert(KeycapStreamWindow.ResolveKeySpacing(new KeycapSettings { KeySpacing = 1.0 }, true) == 3.0, "Droplet spacing min clamp = 3");
+            Assert(KeycapStreamWindow.ResolveKeySpacing(new KeycapSettings { KeySpacing = 30.0 }, true) == 18.0, "Droplet spacing max clamp = 18");
+            Assert(KeycapStreamWindow.ResolveKeySpacing(new KeycapSettings { KeySpacing = 7.0 }, true) == 7.0, "Default spacing = 7");
+
+            // 3. LiveBackdropCapturer edge cases & fast hash
+            Assert(LiveBackdropCapturer.CaptureBehindOverlay(IntPtr.Zero, 0, 0, 0, 100, null) == null, "Zero width must return null");
+            Assert(LiveBackdropCapturer.CaptureBehindOverlay(IntPtr.Zero, 0, 0, 5000, 100, null) == null, "Oversized width must return null");
+            Assert(LiveBackdropCapturer.ComputeFastContentHash(null) == 0UL, "Null hash must be 0");
+
+            var baseSnap = LiquidGlassRefractor.RenderPreviewBackdrop(200, 80);
+            ulong h1 = LiveBackdropCapturer.ComputeFastContentHash(baseSnap);
+            ulong h2 = LiveBackdropCapturer.ComputeFastContentHash(baseSnap);
+            Assert(h1 != 0UL && h1 == h2, "Content hash must be deterministic and non-zero");
+
+            var liveSnap = LiveBackdropCapturer.CaptureBehindOverlay(IntPtr.Zero, 0, 0, 200, 80, baseSnap);
+            Assert(liveSnap != null && liveSnap.Pixels.Length == 200 * 80 * 4, "Live capture with baseSnap must succeed");
+
+            // 4. All 6 Liquid Glass variants + squircle contour check (STA)
+            Exception? error = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    string[] variants = { "regular", "clear", "frosted", "tinted", "obsidian", "prism" };
+                    var accent = Color.FromRgb(0x3A, 0x86, 0xFF);
+                    var backdrop = LiquidGlassRefractor.RenderPreviewBackdrop(320, 120);
+
+                    foreach (var v in variants)
+                    {
+                        var profile = KeycapLighting.GetLiquidGlassProfile(v, accent);
+                        Assert(profile.Variant == v, $"Expected variant '{v}', got '{profile.Variant}'");
+                        Assert(profile.BodyBrush.IsFrozen && profile.RimBrush.IsFrozen && profile.CausticBrush.IsFrozen,
+                            $"Profile '{v}' brushes must be frozen");
+                        Assert(profile.InnerHighlightPen.IsFrozen && profile.ChromaticCyanPen.IsFrozen,
+                            $"Profile '{v}' pens must be frozen");
+
+                        var blurred = LiquidGlassRefractor.CreateBlurredBackdropImage(
+                            backdrop, 4, profile.SaturationBoost, profile.TintColor, profile.TintStrength);
+                        Assert(blurred != null && blurred.IsFrozen, $"Blurred tinted backdrop for '{v}' must succeed and be frozen");
+
+                        var vCfg = new AppConfig();
+                        vCfg.Keycap.TransparentFill = true;
+                        vCfg.Keycap.TransparentMaterial = "liquid-glass";
+                        vCfg.Keycap.LiquidGlassVariant = v;
+                        vCfg.Keycap.BorderRadius = 10;
+
+                        var kc = new KeycapControl();
+                        kc.Bind(new KeyEventItem("KeyA", Environment.TickCount64), vCfg, isPressed: false, GamepadLayoutKind.Xbox);
+                        kc.Measure(new Size(200, 120));
+                        kc.Arrange(new Rect(0, 0, kc.DesiredSize.Width, kc.DesiredSize.Height));
+                        kc.ApplyLiquidBackdrop(backdrop, 20, 20, (int)Math.Ceiling(kc.DesiredSize.Width), (int)Math.Ceiling(kc.DesiredSize.Height), vCfg);
+                        Assert(kc.HasRefractedBackdrop, $"KeycapControl should apply refracted backdrop for variant '{v}'");
+
+                        // Check frosted grain activates ONLY on frosted variant
+                        var grain = (Border)kc.FindName("GlassGrainLayer");
+                        Assert((grain.Visibility == Visibility.Visible) == (v == "frosted"),
+                            $"GlassGrainLayer visibility mismatch on variant '{v}'");
+
+                        // Check metaball squircle contour respects non-ball radius & connects pairs
+                        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+                        var k1 = new KeycapControl { Margin = new Thickness(0) };
+                        var k2 = new KeycapControl { Margin = new Thickness(7, 0, 0, 0) };
+                        var k3 = new KeycapControl { Margin = new Thickness(7, 0, 0, 0) };
+                        foreach (var k in new[] { k1, k2, k3 })
+                        {
+                            k.SetMetaballFused(true);
+                            k.Bind(new KeyEventItem("KeyD", Environment.TickCount64), vCfg, isPressed: false, GamepadLayoutKind.Xbox);
+                            panel.Children.Add(k);
+                        }
+                        panel.Measure(new Size(600, 200));
+                        panel.Arrange(new Rect(0, 0, panel.DesiredSize.Width, panel.DesiredSize.Height));
+                        Assert(k1.SurfaceCornerRadius < k1.ShellElement.ActualHeight * 0.40,
+                            $"Squircle radius ({k1.SurfaceCornerRadius:F1}) must stay sleek instead of forcing round balls (H={k1.ShellElement.ActualHeight:F1})");
+
+                        var chain = new List<(KeycapControl, Rect, double)>
+                        {
+                            (k1, new Rect(0, 0, k1.ShellElement.ActualWidth, k1.ShellElement.ActualHeight), 1.0),
+                            (k2, new Rect(k1.ShellElement.ActualWidth + 7, 0, k2.ShellElement.ActualWidth, k2.ShellElement.ActualHeight), 1.0),
+                            (k3, new Rect(k1.ShellElement.ActualWidth + k2.ShellElement.ActualWidth + 14, 0, k3.ShellElement.ActualWidth, k3.ShellElement.ActualHeight), 1.0)
+                        };
+                        var geo = LiquidBridgeLayer.BuildChainContourGeometry(chain, 0.41, out int pairs, out Rect uBounds);
+                        Assert(geo != null && pairs == 2 && uBounds.Width > k1.ShellElement.ActualWidth * 2,
+                            $"Expected 2 connected pairs in squircle chain for '{v}', got {pairs}");
                     }
                 }
                 catch (Exception ex) { error = ex; }

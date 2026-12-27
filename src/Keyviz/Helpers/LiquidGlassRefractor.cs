@@ -219,7 +219,12 @@ namespace Keyviz.Helpers
         /// Liquid Glass groups can render real optical backdrop refraction at 60 FPS with
         /// zero per-frame pixel loops or GC allocations.
         /// </summary>
-        public static BitmapSource? CreateBlurredBackdropImage(BackdropSnapshot? backdrop, int blurRadius, double saturation = 1.18)
+        public static BitmapSource? CreateBlurredBackdropImage(
+            BackdropSnapshot? backdrop,
+            int blurRadius,
+            double saturation = 1.18,
+            Color? tintColor = null,
+            double tintStrength = 0.0)
         {
             if (backdrop == null || backdrop.Pixels == null || backdrop.Width < 2 || backdrop.Height < 2) return null;
             if (backdrop.Pixels.Length < (long)backdrop.Width * backdrop.Height * 4) return null;
@@ -237,17 +242,37 @@ namespace Keyviz.Helpers
             }
 
             double sat = double.IsFinite(saturation) ? Math.Clamp(saturation, 0.5, 2.2) : 1.18;
-            if (Math.Abs(sat - 1.0) > 0.01)
+            double tintAlpha = tintColor.HasValue && double.IsFinite(tintStrength)
+                ? Math.Clamp(tintStrength, 0.0, 0.65)
+                : 0.0;
+            bool hasTint = tintAlpha > 0.005;
+            double tR = tintColor?.R ?? 0;
+            double tG = tintColor?.G ?? 0;
+            double tB = tintColor?.B ?? 0;
+
+            if (Math.Abs(sat - 1.0) > 0.01 || hasTint)
             {
                 for (int i = 0; i < copy.Length; i += 4)
                 {
                     double b = copy[i + 0];
                     double g = copy[i + 1];
                     double rCh = copy[i + 2];
-                    double luma = 0.299 * rCh + 0.587 * g + 0.114 * b;
-                    copy[i + 0] = ClampByte(luma + (b - luma) * sat);
-                    copy[i + 1] = ClampByte(luma + (g - luma) * sat);
-                    copy[i + 2] = ClampByte(luma + (rCh - luma) * sat);
+                    if (Math.Abs(sat - 1.0) > 0.01)
+                    {
+                        double luma = 0.299 * rCh + 0.587 * g + 0.114 * b;
+                        b = luma + (b - luma) * sat;
+                        g = luma + (g - luma) * sat;
+                        rCh = luma + (rCh - luma) * sat;
+                    }
+                    if (hasTint)
+                    {
+                        b = b * (1.0 - tintAlpha) + tB * tintAlpha;
+                        g = g * (1.0 - tintAlpha) + tG * tintAlpha;
+                        rCh = rCh * (1.0 - tintAlpha) + tR * tintAlpha;
+                    }
+                    copy[i + 0] = ClampByte(b);
+                    copy[i + 1] = ClampByte(g);
+                    copy[i + 2] = ClampByte(rCh);
                     copy[i + 3] = 255;
                 }
             }
