@@ -270,6 +270,37 @@ namespace Keyviz.Services
             }
         }
 
+        public void CancelActivePress(string device, string keyName)
+        {
+            if (string.IsNullOrWhiteSpace(device) || string.IsNullOrWhiteSpace(keyName)) return;
+            lock (_lock)
+            {
+                _activePresses.Remove((device, keyName));
+            }
+        }
+
+        public void CancelActiveDevicePresses(string device)
+        {
+            if (string.IsNullOrWhiteSpace(device)) return;
+            lock (_lock)
+            {
+                List<(string Device, string KeyName)>? toRemove = null;
+                foreach (var key in _activePresses.Keys)
+                {
+                    if (string.Equals(key.Device, device, StringComparison.Ordinal))
+                    {
+                        toRemove ??= new List<(string, string)>(4);
+                        toRemove.Add(key);
+                    }
+                }
+                if (toRemove == null) return;
+                for (int i = 0; i < toRemove.Count; i++)
+                {
+                    _activePresses.Remove(toRemove[i]);
+                }
+            }
+        }
+
         public IReadOnlyList<string> GetRecordedApps()
         {
             lock (_lock)

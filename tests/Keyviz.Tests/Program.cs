@@ -81,6 +81,9 @@ namespace Keyviz.Tests
             Run("Special entry animations and choreographed exit animations complete cleanly (STA)", TestSpecialEntryAndExitAnimations);
             Run("Replacing group keeps single-row height via ExitingLayer and narrow keys stay balanced (STA)", TestExitingLayerNoStackAndBalancedKeycap);
             Run("Liquid Glass variants, KeySpacing clamping, squircle contour, and LiveBackdropCapturer work cleanly (STA)", TestLiquidGlassVariantsSpacingAndLiveBackdrop);
+            Run("KeyMaps.TryGetVirtualKey roundtrips every mapped VK code and rejects non-keyboard keys", TestKeyMapsReverseVirtualKeyMapping);
+            Run("Keyboard and hook reconciliation clears stale keys, orphaned drags, and disconnected gamepad keys", TestKeyboardAndHookReconciliation);
+            Run("VM grab detection, silence timeout, and targeted telemetry cancellation protect stuck inputs", TestVmGrabProtectionAndTelemetryCancel);
 
             Console.WriteLine();
             Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -2606,6 +2609,172 @@ namespace Keyviz.Tests
             thread.Start();
             thread.Join();
             if (error != null) throw error;
+        }
+
+        private static void TestKeyMapsReverseVirtualKeyMapping()
+        {
+            int checkedCount = 0;
+            for (uint vk = 0; vk <= 255; vk++)
+            {
+                foreach (bool ext in new[] { false, true })
+                {
+                    var name = KeyMaps.VirtualKeyToName(vk, ext);
+                    if (name == null) continue;
+                    checkedCount++;
+                    Assert(KeyMaps.TryGetVirtualKey(name, out int resolved), $"TryGetVirtualKey failed for '{name}' (vk=0x{vk:X2}, ext={ext})");
+                    if (name == "ShiftLeft") Assert(resolved == 0xA0, "ShiftLeft -> VK_LSHIFT");
+                    else if (name == "ShiftRight") Assert(resolved == 0xA1, "ShiftRight -> VK_RSHIFT");
+                    else if (name == "ControlLeft") Assert(resolved == 0xA2, "ControlLeft -> VK_LCONTROL");
+                    else if (name == "ControlRight") Assert(resolved == 0xA3, "ControlRight -> VK_RCONTROL");
+                    else if (name == "Alt") Assert(resolved == 0xA4, "Alt -> VK_LMENU");
+                    else if (name == "AltGr") Assert(resolved == 0xA5, "AltGr -> VK_RMENU");
+                    else if (name is "Return" or "KpReturn") Assert(resolved == 0x0D, $"{name} -> VK_RETURN");
+                    else Assert(resolved == (int)vk, $"Roundtrip mismatch for '{name}': expected 0x{vk:X2}, got 0x{resolved:X2}");
+                }
+            }
+            Assert(checkedCount >= 100, $"Expected >= 100 mapped VK entries, checked {checkedCount}");
+
+            Assert(!KeyMaps.TryGetVirtualKey("Left", out _), "Mouse Left must return false");
+            Assert(!KeyMaps.TryGetVirtualKey("Drag", out _), "Mouse Drag must return false");
+            Assert(!KeyMaps.TryGetVirtualKey("ScrollUp", out _), "ScrollUp must return false");
+            Assert(!KeyMaps.TryGetVirtualKey("Gamepad_South", out _), "Gamepad key must return false");
+            Assert(!KeyMaps.TryGetVirtualKey("", out _), "Empty key must return false");
+            Assert(!KeyMaps.TryGetVirtualKey("UnknownCustomKey", out _), "Unknown key must return false");
+        }
+
+        private static void TestKeyboardAndHookReconciliation()
+        {
+            var cfg = new AppConfig();
+            cfg.General.ShowKeycapStream = true;
+            cfg.General.ShowMouseEvents = true;
+            cfg.General.Filter = "none";
+            cfg.Gamepad.Enabled = true;
+            cfg.Gamepad.ShowInKeycapStream = true;
+            var mgr = new InputStateManager(cfg);
+
+            mgr.OnKeyPress("ControlLeft", 100);
+            mgr.OnKeyPress("KeyG", 110);
+            mgr.OnMouseButtonPress(MouseButtonKind.Left, 120);
+            mgr.OnGamepadButton(GamepadButton.South, true, 130);
+            Assert(mgr.HasActiveKeyboardKeys, "Should report active keyboard keys");
+
+            // Keep ControlLeft held, mark KeyG released (simulate missed WM_KEYUP on VM grab)
+            var stale = mgr.ReconcileKeyboardKeys(k => k == "ControlLeft", 200);
+            Assert(stale != null && stale.Count == 1 && stale[0] == "KeyG", "Only KeyG should be reconciled");
+            Assert(mgr.PressedKeys.Contains("ControlLeft"), "Held ControlLeft remains pressed");
+            Assert(!mgr.PressedKeys.Contains("KeyG"), "Stale KeyG released");
+            Assert(mgr.PressedKeys.Contains("Left") && mgr.PressedMouseButtons.Contains(MouseButtonKind.Left), "Mouse button untouched by keyboard reconcile");
+            Assert(mgr.PressedKeys.Contains("Gamepad_South"), "Gamepad key untouched by keyboard reconcile");
+
+            // Release all remaining keyboard keys
+            var releasedKb = mgr.ReleaseKeyboardKeys(250);
+            Assert(releasedKb != null && releasedKb.Count == 1 && releasedKb[0] == "ControlLeft", "ControlLeft released");
+            Assert(!mgr.HasActiveKeyboardKeys, "No keyboard keys left");
+
+            // Disconnecting gamepad clears stuck Gamepad_* key
+            mgr.NotifyGamepadDisconnected();
+            Assert(!mgr.PressedKeys.Contains("Gamepad_South"), "Disconnected gamepad releases Gamepad_South");
+
+            // Disabling gamepad in config also clears stuck Gamepad_* key during RefreshStreamFilter
+            mgr.OnGamepadButton(GamepadButton.East, true, 300);
+            Assert(mgr.PressedKeys.Contains("Gamepad_East"), "Gamepad_East pressed");
+            cfg.Gamepad.ShowInKeycapStream = false;
+            mgr.RefreshStreamFilter(cfg);
+            Assert(!mgr.PressedKeys.Contains("Gamepad_East"), "Disabling ShowInKeycapStream clears Gamepad_East");
+
+            // Orphaned Drag key without active mouse buttons gets cleaned by ReconcileMouseButtons and Tick
+            mgr.OnMouseButtonRelease(MouseButtonKind.Left, 310);
+            mgr.OnKeyPress("Drag", 320);
+            Assert(mgr.PressedKeys.Contains("Drag"), "Orphaned Drag simulated");
+            Assert(mgr.ReconcileMouseButtons(_ => true, 330), "ReconcileMouseButtons clears orphaned Drag");
+            Assert(!mgr.PressedKeys.Contains("Drag"), "Orphaned Drag removed by reconcile");
+
+            mgr.OnKeyPress("Drag", 340);
+            Assert(mgr.Tick(350), "Tick clears orphaned Drag when no mouse button is pressed");
+            Assert(!mgr.PressedKeys.Contains("Drag"), "Orphaned Drag removed by Tick");
+
+            // Verify GlobalInputHookService reconciliation helpers via internal _physicalPressedKeys
+            using var hook = new GlobalInputHookService();
+            var field = typeof(GlobalInputHookService).GetField("_physicalPressedKeys", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            Assert(field != null, "_physicalPressedKeys field exists");
+            var pressedSet = (HashSet<string>)field!.GetValue(hook)!;
+            pressedSet.Add("ShiftLeft");
+            pressedSet.Add("KeyA");
+            pressedSet.Add("KeyB");
+            Assert(hook.HasPressedKeys, "Hook reports pressed keys");
+            Assert(hook.ReconcilePressedKeys(k => k == "ShiftLeft"), "Hook reconciles stale keys");
+            Assert(pressedSet.Count == 1 && pressedSet.Contains("ShiftLeft"), "Only ShiftLeft remains in hook");
+            hook.ReleaseKeys(new[] { "ShiftLeft" });
+            Assert(!hook.HasPressedKeys, "ReleaseKeys clears ShiftLeft");
+            pressedSet.Add("KeyC");
+            hook.ClearPressedKeys();
+            Assert(!hook.HasPressedKeys, "ClearPressedKeys clears hook");
+        }
+
+        private static void TestVmGrabProtectionAndTelemetryCancel()
+        {
+            // VM / remote-control process detection
+            Assert(OverlayWindow.IsInputGrabbingVmProcess("vmware"), "vmware matched");
+            Assert(OverlayWindow.IsInputGrabbingVmProcess("vmware.exe"), "vmware.exe matched");
+            Assert(OverlayWindow.IsInputGrabbingVmProcess("VMware-VMX.EXE"), "VMware-VMX.EXE matched");
+            Assert(OverlayWindow.IsInputGrabbingVmProcess("vmplayer"), "vmplayer matched");
+            Assert(OverlayWindow.IsInputGrabbingVmProcess("VirtualBoxVM"), "VirtualBoxVM matched");
+            Assert(OverlayWindow.IsInputGrabbingVmProcess("mstsc"), "mstsc matched");
+            Assert(OverlayWindow.IsInputGrabbingVmProcess("Parsec"), "Parsec matched");
+            Assert(!OverlayWindow.IsInputGrabbingVmProcess("chrome"), "chrome excluded");
+            Assert(!OverlayWindow.IsInputGrabbingVmProcess("code"), "code excluded");
+            Assert(!OverlayWindow.IsInputGrabbingVmProcess(""), "empty excluded");
+            Assert(!OverlayWindow.IsInputGrabbingVmProcess(null), "null excluded");
+
+            // Silence timeout guard
+            Assert(!OverlayWindow.ShouldReleaseVmGrabbedKeys(false, true, 5000, 1000), "Non-VM must not auto-release");
+            Assert(!OverlayWindow.ShouldReleaseVmGrabbedKeys(true, false, 5000, 1000), "No active keys must not trigger");
+            Assert(!OverlayWindow.ShouldReleaseVmGrabbedKeys(true, true, 5000, 0), "Zero lastActivityMs must not trigger");
+            Assert(!OverlayWindow.ShouldReleaseVmGrabbedKeys(true, true, 2400, 1000), "Below 1500ms timeout must not trigger");
+            Assert(OverlayWindow.ShouldReleaseVmGrabbedKeys(true, true, 2500, 1000), "At 1500ms timeout should trigger");
+
+            // Targeted telemetry cancellation avoids bogus hold records without dropping other devices
+            string tempDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "_tel_cancel_test_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tempDir);
+            string dbPath = System.IO.Path.Combine(tempDir, "telemetry.jsonl");
+            string cfgPath = System.IO.Path.Combine(tempDir, "config.json");
+            try
+            {
+                var cfgService = new ConfigService(cfgPath);
+                cfgService.Current.Telemetry.Enabled = true;
+                cfgService.Current.Telemetry.RecordKeyboard = true;
+                cfgService.Current.Telemetry.RecordMouse = true;
+                cfgService.Current.Telemetry.RecordGamepad = true;
+
+                long nowTicks = 1000;
+                using var tel = new InputTelemetryService(
+                    cfgService,
+                    dbPath,
+                    foregroundResolver: () => ("vmware", "VM"),
+                    clockTicksProvider: () => nowTicks,
+                    clockFrequency: 1000,
+                    utcNowProvider: () => DateTime.UtcNow);
+
+                tel.RecordPress("Keyboard", "KeyA");
+                tel.RecordPress("Keyboard", "KeyB");
+                tel.RecordPress("Mouse", "Left");
+                nowTicks = 1500;
+
+                tel.CancelActivePress("Keyboard", "KeyA");
+                tel.RecordRelease("Keyboard", "KeyA"); // cancelled -> must produce no record
+                tel.RecordRelease("Keyboard", "KeyB"); // active -> must record 500ms
+                tel.CancelActiveDevicePresses("Mouse");
+                tel.RecordRelease("Mouse", "Left");    // cancelled -> must produce no record
+
+                var (summary, recent) = tel.Query(null, null);
+                Assert(summary.Count == 1, $"Expected exactly 1 telemetry record, got {summary.Count}");
+                Assert(recent[0].Device == "Keyboard" && recent[0].KeyName == "KeyB", "Only KeyB should be recorded");
+                Assert(Math.Abs(recent[0].HoldMs - 500.0) < 0.1, $"Expected 500ms hold, got {recent[0].HoldMs}");
+            }
+            finally
+            {
+                try { if (System.IO.Directory.Exists(tempDir)) System.IO.Directory.Delete(tempDir, true); } catch { }
+            }
         }
     }
 }

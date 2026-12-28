@@ -225,6 +225,9 @@ namespace Keyviz
             };
 
             // Wire overlay events
+            _overlayWindow.HasHookPressedKeysProvider = () => _inputHook?.HasPressedKeys == true;
+            _overlayWindow.LastKeyboardActivityMsProvider = () => _inputHook?.LastKeyboardActivityMs ?? 0;
+            _overlayWindow.ReconcileHookKeysHandler = isDown => _inputHook?.ReconcilePressedKeys(isDown) == true;
             _overlayWindow.EditModeChanged += _ => UpdateTray();
             _overlayWindow.MouseCursorVisibilityChanged += _ => UpdateMouseMoveTracking();
             _overlayWindow.GameKeysClosed += () => _settingsWindow?.RefreshFromConfig();
@@ -233,6 +236,28 @@ namespace Keyviz
             _overlayWindow.DisplaysChanged += () => _settingsWindow?.RefreshDisplays();
             _overlayWindow.MouseButtonsReconciled += () =>
             {
+                _telemetryService?.CancelActiveDevicePresses("Mouse");
+                UpdateMouseMoveTracking();
+            };
+            _overlayWindow.KeyboardKeysReconciled += keys =>
+            {
+                if (keys.Count > 0)
+                {
+                    _inputHook?.ReleaseKeys(keys);
+                    foreach (var k in keys)
+                    {
+                        _telemetryService?.CancelActivePress("Keyboard", k);
+                    }
+                }
+                else
+                {
+                    _inputHook?.ClearPressedKeys();
+                    _telemetryService?.CancelActiveDevicePresses("Keyboard");
+                }
+            };
+            _overlayWindow.AllInputsReleased += () =>
+            {
+                _inputHook?.ClearPressedKeys();
                 _telemetryService?.ClearActivePresses();
                 UpdateMouseMoveTracking();
             };
@@ -553,6 +578,7 @@ namespace Keyviz
             else
             {
                 _overlayWindow?.SetListening(true);
+                _overlayWindow?.ReconcileInputsNow();
             }
             UpdateTray();
         }

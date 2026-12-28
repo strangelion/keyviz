@@ -17,6 +17,7 @@ namespace Keyviz.Services
         private Win32Native.LowLevelHookProc? _mouseProc;
 
         private readonly HashSet<string> _physicalPressedKeys = new HashSet<string>(StringComparer.Ordinal);
+        private long _lastKeyboardActivityMs;
         private bool _listening = true;
         private bool _toggleShortcutActive;
         private bool _editShortcutActive;
@@ -35,6 +36,8 @@ namespace Keyviz.Services
         public bool TrackMouseMove { get; set; } = false;
         public bool IsKeyboardHookActive => _keyboardHook != IntPtr.Zero;
         public bool IsMouseHookActive => _mouseHook != IntPtr.Zero;
+        public long LastKeyboardActivityMs => _lastKeyboardActivityMs;
+        public bool HasPressedKeys => _physicalPressedKeys.Count > 0;
 
         public event Action<KeyInputEvent>? KeyEvent;
         public event Action<MouseButtonInputEvent>? MouseButtonEvent;
@@ -86,6 +89,10 @@ namespace Keyviz.Services
             _keyboardProc = null;
             _mouseProc = null;
             _physicalPressedKeys.Clear();
+            _toggleShortcutActive = false;
+            _editShortcutActive = false;
+            _settingsShortcutActive = false;
+            _lastKeyboardActivityMs = 0;
         }
 
         private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -106,6 +113,7 @@ namespace Keyviz.Services
 
                         if (keyName != null)
                         {
+                            _lastKeyboardActivityMs = Environment.TickCount64;
                             if (isDown)
                             {
                                 // Suppress OS key repeat
@@ -136,9 +144,7 @@ namespace Keyviz.Services
                             else
                             {
                                 _physicalPressedKeys.Remove(keyName);
-                                _toggleShortcutActive = IsShortcutHeld(ToggleShortcut);
-                                _editShortcutActive = IsShortcutHeld(EditPositionShortcut);
-                                _settingsShortcutActive = IsShortcutHeld(OpenSettingsShortcut);
+                                RefreshShortcutStates();
 
                                 if (_listening)
                                 {
@@ -245,6 +251,58 @@ namespace Keyviz.Services
                 wasActive = false;
             }
             return false;
+        }
+
+        private void RefreshShortcutStates()
+        {
+            _toggleShortcutActive = IsShortcutHeld(ToggleShortcut);
+            _editShortcutActive = IsShortcutHeld(EditPositionShortcut);
+            _settingsShortcutActive = IsShortcutHeld(OpenSettingsShortcut);
+        }
+
+        public bool ReconcilePressedKeys(Func<string, bool> isPhysicallyDown)
+        {
+            if (_physicalPressedKeys.Count == 0) return false;
+            List<string>? stale = null;
+            foreach (var key in _physicalPressedKeys)
+            {
+                if (!isPhysicallyDown(key))
+                {
+                    stale ??= new List<string>(4);
+                    stale.Add(key);
+                }
+            }
+            if (stale == null) return false;
+            for (int i = 0; i < stale.Count; i++)
+            {
+                _physicalPressedKeys.Remove(stale[i]);
+            }
+            RefreshShortcutStates();
+            return true;
+        }
+
+        public void ReleaseKeys(IEnumerable<string> keyNames)
+        {
+            bool removed = false;
+            foreach (var key in keyNames)
+            {
+                if (_physicalPressedKeys.Remove(key))
+                {
+                    removed = true;
+                }
+            }
+            if (removed)
+            {
+                RefreshShortcutStates();
+            }
+        }
+
+        public void ClearPressedKeys()
+        {
+            _physicalPressedKeys.Clear();
+            _toggleShortcutActive = false;
+            _editShortcutActive = false;
+            _settingsShortcutActive = false;
         }
 
         private bool IsShortcutHeld(IReadOnlyList<string> shortcut)

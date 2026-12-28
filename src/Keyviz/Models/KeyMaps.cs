@@ -326,5 +326,106 @@ namespace Keyviz.Models
                 _ => null
             };
         }
+
+        public static bool TryGetVirtualKey(string keyName, out int vkCode)
+        {
+            if (string.IsNullOrEmpty(keyName) || IsMouseKey(keyName) || IsGamepadKey(keyName))
+            {
+                vkCode = 0;
+                return false;
+            }
+
+            if (keyName.Length == 4 && keyName.StartsWith("Key", StringComparison.Ordinal) && keyName[3] >= 'A' && keyName[3] <= 'Z')
+            {
+                vkCode = keyName[3];
+                return true;
+            }
+
+            if (keyName.Length == 4 && keyName.StartsWith("Num", StringComparison.Ordinal) && keyName[3] >= '0' && keyName[3] <= '9')
+            {
+                vkCode = keyName[3];
+                return true;
+            }
+
+            if (keyName.Length == 3 && keyName.StartsWith("Kp", StringComparison.Ordinal) && keyName[2] >= '0' && keyName[2] <= '9')
+            {
+                vkCode = 0x60 + (keyName[2] - '0');
+                return true;
+            }
+
+            if (keyName.Length >= 2 && keyName[0] == 'F' && int.TryParse(keyName.AsSpan(1), out int fNum) && fNum >= 1 && fNum <= 24)
+            {
+                vkCode = 0x70 + (fNum - 1);
+                return true;
+            }
+
+            vkCode = keyName switch
+            {
+                // Modifiers
+                "ShiftLeft" => 0xA0,
+                "ShiftRight" => 0xA1,
+                "ControlLeft" => 0xA2,
+                "ControlRight" => 0xA3,
+                "Alt" => 0xA4,
+                "AltGr" => 0xA5,
+                "MetaLeft" => 0x5B,
+                "MetaRight" => 0x5C,
+                "CapsLock" => 0x14,
+                "NumLock" => 0x90,
+                "ScrollLock" => 0x91,
+
+                // Special / Navigation
+                "Backspace" => 0x08,
+                "Tab" => 0x09,
+                "Return" or "KpReturn" => 0x0D,
+                "Pause" => 0x13,
+                "Escape" => 0x1B,
+                "Space" => 0x20,
+                "PageUp" => 0x21,
+                "PageDown" => 0x22,
+                "End" => 0x23,
+                "Home" => 0x24,
+                "LeftArrow" => 0x25,
+                "UpArrow" => 0x26,
+                "RightArrow" => 0x27,
+                "DownArrow" => 0x28,
+                "PrintScreen" => 0x2C,
+                "Insert" => 0x2D,
+                "Delete" => 0x2E,
+                "Apps" => 0x5D,
+
+                // Numpad operators
+                "KpMultiply" => 0x6A,
+                "KpPlus" => 0x6B,
+                "KpMinus" => 0x6D,
+                "KpDecimal" => 0x6E,
+                "KpDivide" => 0x6F,
+
+                // OEM punctuation (US layout)
+                "SemiColon" => 0xBA,
+                "Equal" => 0xBB,
+                "Comma" => 0xBC,
+                "Minus" => 0xBD,
+                "Dot" => 0xBE,
+                "Slash" => 0xBF,
+                "BackQuote" => 0xC0,
+                "LeftBracket" => 0xDB,
+                "BackSlash" => 0xDC,
+                "RightBracket" => 0xDD,
+                "Quote" => 0xDE,
+
+                // Media
+                "VolumeMute" => 0xAD,
+                "VolumeDown" => 0xAE,
+                "VolumeUp" => 0xAF,
+                "MediaNext" => 0xB0,
+                "MediaPrev" => 0xB1,
+                "MediaPlayPause" => 0xB3,
+
+                _ => 0
+            };
+
+            return vkCode != 0;
+        }
     }
 }

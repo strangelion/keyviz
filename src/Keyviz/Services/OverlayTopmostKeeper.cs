@@ -15,6 +15,8 @@ namespace Keyviz.Services
         // Keep delegate rooted for the entire lifetime of the WinEventHooks
         private Win32Native.WinEventDelegate? _winEventDelegate;
 
+        public event Action<IntPtr>? ForegroundWindowChanged;
+
         public void Start(IntPtr overlayHwnd)
         {
             AddWindow(overlayHwnd);
@@ -159,6 +161,10 @@ namespace Keyviz.Services
             uint dwEventThread,
             uint dwmsEventTime)
         {
+            if (eventType == Win32Native.EVENT_SYSTEM_FOREGROUND)
+            {
+                ForegroundWindowChanged?.Invoke(hwnd);
+            }
             if (_windows.Count == 0 || _windows.Contains(hwnd)) return;
             RaiseVisibleWindows();
         }

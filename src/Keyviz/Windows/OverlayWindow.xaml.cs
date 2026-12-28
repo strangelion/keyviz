@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -13,6 +14,7 @@ using Keyviz.Helpers;
 using Keyviz.Models;
 using Keyviz.Native;
 using Keyviz.Services;
+using Microsoft.Win32;
 
 namespace Keyviz.Windows
 {
@@ -27,6 +29,16 @@ namespace Keyviz.Windows
 
     public partial class OverlayWindow : Window
     {
+        public const long VmGrabKeySilenceTimeoutMs = 1500;
+
+        private static readonly HashSet<string> InputGrabbingVmProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "vmware", "vmplayer", "vmrc", "vmware-vmx", "vmware-kvm",
+            "virtualboxvm", "virtualbox", "vmconnect", "mstsc",
+            "qemu-system-x86_64", "qemu-system-aarch64", "qemu-system-i386",
+            "parsec", "moonlight", "rustdesk", "anydesk", "todesk", "sunloginclient"
+        };
+
         private readonly ConfigService _configService;
         private readonly LocalizationService _loc;
         private readonly InputStateManager _stateManager;
@@ -53,6 +65,8 @@ namespace Keyviz.Windows
         private bool _suppressDesktopForObs;
         private bool _suppressDesktopForGame;
         private GamepadLayoutKind _activeGamepadLayout = GamepadLayoutKind.Xbox;
+        private IntPtr _lastFgHwnd;
+        private string _lastFgProcessName = string.Empty;
 
         // Coalescing flags so high-frequency input never floods the Dispatcher queue
         private int _keyRefreshPending;
@@ -83,6 +97,36 @@ namespace Keyviz.Windows
         public event Action? MascotClosed;
         public event Action? DisplaysChanged;
         public event Action? MouseButtonsReconciled;
+        public event Action<IReadOnlyList<string>>? KeyboardKeysReconciled;
+        public event Action? AllInputsReleased;
+
+        public Func<bool>? HasHookPressedKeysProvider { get; set; }
+        public Func<long>? LastKeyboardActivityMsProvider { get; set; }
+        public Func<Func<string, bool>, bool>? ReconcileHookKeysHandler { get; set; }
+
+        public static bool IsInputGrabbingVmProcess(string? processName)
+        {
+            if (string.IsNullOrWhiteSpace(processName)) return false;
+            string s = processName.Trim();
+            if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                s = s.Substring(0, s.Length - 4).Trim();
+            }
+            return s.Length > 0 && InputGrabbingVmProcesses.Contains(s);
+        }
+
+        public static bool ShouldReleaseVmGrabbedKeys(
+            bool isVmForeground,
+            bool hasActiveKeyboardKeys,
+            long nowMs,
+            long lastKeyboardActivityMs,
+            long silenceTimeoutMs = VmGrabKeySilenceTimeoutMs)
+        {
+            return isVmForeground &&
+                   hasActiveKeyboardKeys &&
+                   lastKeyboardActivityMs > 0 &&
+                   nowMs - lastKeyboardActivityMs >= silenceTimeoutMs;
+        }
 
         public OverlayWindow(
             ConfigService configService,
@@ -105,6 +149,9 @@ namespace Keyviz.Windows
             GameKeysOverlay.LockRequested += () => SetEditPositionMode(false);
 
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+            Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            _topmostKeeper.ForegroundWindowChanged += OnForegroundWindowChanged;
 
             _tickTimer = new DispatcherTimer(DispatcherPriority.Background)
             {
@@ -261,14 +308,156 @@ namespace Keyviz.Windows
             });
         }
 
-        private void OnTick(object? sender, EventArgs e)
+        private void OnForegroundWindowChanged(IntPtr hwnd)
         {
-            long nowMs = Environment.TickCount64;
-            if (_stateManager.HasActiveMouseButtons &&
-                _stateManager.ReconcileMouseButtons(IsPhysicalMouseButtonDown, nowMs))
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (hwnd == _hwnd) return;
+                long nowMs = Environment.TickCount64;
+                if (hwnd == IntPtr.Zero)
+                {
+                    if (HasAnyActiveInput())
+                    {
+                        ReleaseAllActiveInputs(nowMs, "SecureDesktop");
+                    }
+                    return;
+                }
+
+                string procName = ResolveProcessNameCached(hwnd);
+                if (IsInputGrabbingVmProcess(procName) && HasAnyActiveInput())
+                {
+                    ReleaseAllActiveInputs(nowMs, $"VmForeground:{procName}");
+                }
+                else
+                {
+                    ReconcilePhysicalInputs(nowMs);
+                }
+                UpdateTimerState();
+            });
+        }
+
+        private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                ReleaseAllActiveInputs(Environment.TickCount64, $"SessionSwitch:{e.Reason}");
+                UpdateTimerState();
+            });
+        }
+
+        private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode != PowerModes.Suspend && e.Mode != PowerModes.Resume) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                ReleaseAllActiveInputs(Environment.TickCount64, $"PowerMode:{e.Mode}");
+                UpdateTimerState();
+            });
+        }
+
+        public void ReconcileInputsNow()
+        {
+            ReconcilePhysicalInputs(Environment.TickCount64);
+            UpdateTimerState();
+        }
+
+        private bool HasAnyActiveInput()
+        {
+            return _stateManager.HasActiveKeyboardKeys ||
+                   _stateManager.HasActiveMouseButtons ||
+                   (HasHookPressedKeysProvider?.Invoke() == true);
+        }
+
+        private bool HasAnyActiveKeyboardOrHookInput()
+        {
+            return _stateManager.HasActiveKeyboardKeys ||
+                   (HasHookPressedKeysProvider?.Invoke() == true);
+        }
+
+        private void ReleaseAllActiveInputs(long nowMs, string reason)
+        {
+            bool hadAny = HasAnyActiveInput() || _stateManager.PressedKeys.Count > 0;
+            _stateManager.ReleaseAllKeys(nowMs);
+            AllInputsReleased?.Invoke();
+            if (hadAny)
+            {
+                DiagLog.Write($"Stuck-input guard released all inputs ({reason})");
+            }
+        }
+
+        private void ReconcilePhysicalInputs(long nowMs)
+        {
+            if (_stateManager.ReconcileMouseButtons(IsPhysicalMouseButtonDown, nowMs))
             {
                 MouseButtonsReconciled?.Invoke();
             }
+
+            var staleKeys = _stateManager.ReconcileKeyboardKeys(IsPhysicalKeyDown, nowMs);
+            bool hookReconciled = ReconcileHookKeysHandler?.Invoke(IsPhysicalKeyDown) == true;
+            if (staleKeys != null)
+            {
+                KeyboardKeysReconciled?.Invoke(staleKeys);
+                DiagLog.Write($"Stuck-input guard reconciled keyboard key(s): {string.Join(", ", staleKeys)}");
+            }
+            else if (hookReconciled)
+            {
+                DiagLog.Write("Stuck-input guard reconciled stale hook key(s)");
+            }
+        }
+
+        private string ResolveProcessNameCached(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return string.Empty;
+            if (hwnd == _lastFgHwnd) return _lastFgProcessName;
+
+            string procName = string.Empty;
+            try
+            {
+                Win32Native.GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pid != 0)
+                {
+                    using var proc = Process.GetProcessById((int)pid);
+                    procName = proc.ProcessName ?? string.Empty;
+                }
+            }
+            catch
+            {
+                procName = string.Empty;
+            }
+
+            _lastFgHwnd = hwnd;
+            _lastFgProcessName = procName;
+            return procName;
+        }
+
+        private void OnTick(object? sender, EventArgs e)
+        {
+            long nowMs = Environment.TickCount64;
+            IntPtr fgHwnd = Win32Native.GetForegroundWindow();
+            if (fgHwnd == IntPtr.Zero)
+            {
+                if (HasAnyActiveInput())
+                {
+                    ReleaseAllActiveInputs(nowMs, "SecureDesktop");
+                }
+            }
+            else
+            {
+                ReconcilePhysicalInputs(nowMs);
+                if (HasAnyActiveKeyboardOrHookInput())
+                {
+                    string fgProc = ResolveProcessNameCached(fgHwnd);
+                    long lastActivityMs = LastKeyboardActivityMsProvider?.Invoke() ?? 0;
+                    if (ShouldReleaseVmGrabbedKeys(IsInputGrabbingVmProcess(fgProc), true, nowMs, lastActivityMs))
+                    {
+                        var released = _stateManager.ReleaseKeyboardKeys(nowMs);
+                        KeyboardKeysReconciled?.Invoke(Array.Empty<string>());
+                        DiagLog.Write(
+                            $"Stuck-input guard released VM-grabbed keyboard key(s) ({fgProc}, silent {nowMs - lastActivityMs}ms): {(released != null ? string.Join(", ", released) : "hook-only")}");
+                    }
+                }
+            }
+
             _stateManager.Tick(nowMs);
             if (GameKeysOverlay.Visibility == Visibility.Visible)
             {
@@ -283,6 +472,12 @@ namespace Keyviz.Windows
                 _mascotOverlay.TickAnimation(nowMs);
             }
             UpdateTimerState();
+        }
+
+        private static bool IsPhysicalKeyDown(string keyName)
+        {
+            return KeyMaps.TryGetVirtualKey(keyName, out int vk) &&
+                   (Win32Native.GetAsyncKeyState(vk) & 0x8000) != 0;
         }
 
         private static bool IsPhysicalMouseButtonDown(MouseButtonKind btn)
@@ -305,6 +500,8 @@ namespace Keyviz.Windows
             bool needsTimer = _stateManager.Groups.Count > 0 ||
                               _stateManager.WheelDirection != 0 ||
                               _stateManager.HasActiveMouseButtons ||
+                              _stateManager.HasActiveKeyboardKeys ||
+                              (HasHookPressedKeysProvider?.Invoke() == true) ||
                               (cfg.GameKeys.Enabled && cfg.GameKeys.AutoHideWhenIdle) ||
                               (cfg.Gamepad.ShowOverlay && cfg.Gamepad.AutoHideWhenIdle) ||
                               cfg.Mascot.Enabled;
@@ -331,6 +528,9 @@ namespace Keyviz.Windows
         private void OnWindowClosed(object? sender, EventArgs e)
         {
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            _topmostKeeper.ForegroundWindowChanged -= OnForegroundWindowChanged;
             _tickTimer.Stop();
             _keycapStreamWindow?.Close();
             _mouseCursorWindow?.Close();

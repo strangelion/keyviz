@@ -58,6 +58,18 @@ namespace Keyviz.Services
         public event Action<ActiveInputMode>? InputModeChanged;
 
         public bool HasActiveMouseButtons => _pressedMouseButtons.Count > 0;
+        public bool HasActiveKeyboardKeys
+        {
+            get
+            {
+                foreach (var k in _pressedKeysSet)
+                {
+                    if (!KeyMaps.IsMouseKey(k) && !KeyMaps.IsGamepadKey(k))
+                        return true;
+                }
+                return false;
+            }
+        }
 
         public bool NeedsMouseMoveTracking(
             AppConfig cfg,
@@ -97,6 +109,23 @@ namespace Keyviz.Services
 
         public void NotifyGamepadDisconnected()
         {
+            List<string>? gpKeys = null;
+            foreach (var k in _pressedKeysSet)
+            {
+                if (KeyMaps.IsGamepadKey(k))
+                {
+                    gpKeys ??= new List<string>(4);
+                    gpKeys.Add(k);
+                }
+            }
+            if (gpKeys != null)
+            {
+                long nowMs = Environment.TickCount64;
+                for (int i = 0; i < gpKeys.Count; i++)
+                {
+                    OnKeyRelease(gpKeys[i], nowMs);
+                }
+            }
             SetInputMode(ActiveInputMode.Keyboard);
         }
 
@@ -312,22 +341,88 @@ namespace Keyviz.Services
 
         public bool ReconcileMouseButtons(Func<MouseButtonKind, bool> isPhysicallyDown, long nowMs)
         {
-            if (_pressedMouseButtons.Count == 0) return false;
-            List<MouseButtonKind>? stale = null;
-            foreach (var btn in _pressedMouseButtons)
+            bool changed = false;
+            if (_pressedMouseButtons.Count > 0)
             {
-                if (!isPhysicallyDown(btn))
+                List<MouseButtonKind>? stale = null;
+                foreach (var btn in _pressedMouseButtons)
                 {
-                    stale ??= new List<MouseButtonKind>(2);
-                    stale.Add(btn);
+                    if (!isPhysicallyDown(btn))
+                    {
+                        stale ??= new List<MouseButtonKind>(2);
+                        stale.Add(btn);
+                    }
+                }
+                if (stale != null)
+                {
+                    foreach (var btn in stale)
+                    {
+                        OnMouseButtonRelease(btn, nowMs);
+                    }
+                    changed = true;
                 }
             }
-            if (stale == null) return false;
-            foreach (var btn in stale)
+
+            List<string>? orphanedMouseKeys = null;
+            foreach (var k in _pressedKeysSet)
             {
-                OnMouseButtonRelease(btn, nowMs);
+                if (!KeyMaps.IsMouseKey(k) || k == "ScrollUp" || k == "ScrollDown") continue;
+                bool orphaned = k == "Drag"
+                    ? _pressedMouseButtons.Count == 0
+                    : !Enum.TryParse<MouseButtonKind>(k, out var kind) || !_pressedMouseButtons.Contains(kind);
+                if (orphaned)
+                {
+                    orphanedMouseKeys ??= new List<string>(2);
+                    orphanedMouseKeys.Add(k);
+                }
             }
-            return true;
+            if (orphanedMouseKeys != null)
+            {
+                foreach (var k in orphanedMouseKeys)
+                {
+                    OnKeyRelease(k, nowMs);
+                }
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        public List<string>? ReconcileKeyboardKeys(Func<string, bool> isPhysicallyDown, long nowMs)
+        {
+            List<string>? stale = null;
+            foreach (var k in _pressedKeysSet)
+            {
+                if (KeyMaps.IsMouseKey(k) || KeyMaps.IsGamepadKey(k)) continue;
+                if (!isPhysicallyDown(k))
+                {
+                    stale ??= new List<string>(4);
+                    stale.Add(k);
+                }
+            }
+            if (stale == null) return null;
+            for (int i = 0; i < stale.Count; i++)
+            {
+                OnKeyRelease(stale[i], nowMs);
+            }
+            return stale;
+        }
+
+        public List<string>? ReleaseKeyboardKeys(long nowMs)
+        {
+            List<string>? keys = null;
+            foreach (var k in _pressedKeysSet)
+            {
+                if (KeyMaps.IsMouseKey(k) || KeyMaps.IsGamepadKey(k)) continue;
+                keys ??= new List<string>(4);
+                keys.Add(k);
+            }
+            if (keys == null) return null;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                OnKeyRelease(keys[i], nowMs);
+            }
+            return keys;
         }
 
         public void ReleaseAllKeys(long nowMs)
@@ -354,6 +449,15 @@ namespace Keyviz.Services
                 _wheelDirection = 0;
                 if (_pressedKeysSet.Contains("ScrollUp")) OnKeyRelease("ScrollUp", nowMs);
                 if (_pressedKeysSet.Contains("ScrollDown")) OnKeyRelease("ScrollDown", nowMs);
+                changed = true;
+            }
+
+            // Clear orphaned drag state when no mouse buttons remain pressed
+            if (_pressedMouseButtons.Count == 0 && (_dragging || _hasDragStart || _activeDragButton.HasValue || _pressedKeysSet.Contains("Drag")))
+            {
+                _dragging = _hasDragStart = false;
+                _activeDragButton = null;
+                if (_pressedKeysSet.Contains("Drag")) OnKeyRelease("Drag", nowMs);
                 changed = true;
             }
 
@@ -424,6 +528,11 @@ namespace Keyviz.Services
                       (filter is "custom" or "gaming" && ShouldIgnoreKey(item.Name)));
             }
             _groups.RemoveAll(group => group.Keys.Count == 0);
+            if (!_config.Gamepad.Enabled || !_config.Gamepad.ShowInKeycapStream)
+            {
+                _pressedKeysOrder.RemoveAll(KeyMaps.IsGamepadKey);
+                _pressedKeysSet.RemoveWhere(KeyMaps.IsGamepadKey);
+            }
         }
 
         private void AddKeyToStream(string keyName, long nowMs, GamepadButton? gamepadButton)
